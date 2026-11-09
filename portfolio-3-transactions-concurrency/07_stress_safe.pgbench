@@ -1,0 +1,9 @@
+-- pgbench script: the same random transfers through transfer_funds()
+-- (ordered row locks, customer lock, re-check, relative updates).
+\set f random(1, 6)
+\set t random(1, 6)
+\if :t = :f
+\set t 7
+\endif
+\set amt random(1, 50)
+SELECT status FROM transfer_funds('301000000' || :f, '301000000' || :t, :amt, 'MOBILE');

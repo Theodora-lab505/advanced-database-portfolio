@@ -1,0 +1,14 @@
+-- pgbench script: random transfers between the six funded sample accounts
+-- using the UNSAFE pattern: read both balances, compute in the client,
+-- write the computed values back (app_transfer_naive).
+\set f random(1, 6)
+\set t random(1, 6)
+\if :t = :f
+\set t 7
+\endif
+\set amt random(1, 50)
+BEGIN;
+SELECT balance AS seen_from FROM accounts WHERE account_number = '301000000' || :f \gset
+SELECT balance AS seen_to   FROM accounts WHERE account_number = '301000000' || :t \gset
+SELECT app_transfer_naive('301000000' || :f, '301000000' || :t, :amt, :seen_from, :seen_to);
+COMMIT;
