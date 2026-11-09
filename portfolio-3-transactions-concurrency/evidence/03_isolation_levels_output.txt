@@ -1,0 +1,108 @@
+[A] connected as kobotrust_app, backend pid 29088
+[B] connected as kobotrust_app, backend pid 44708
+
+==================================================================
+ I1. READ COMMITTED: non-repeatable read
+     A reads Emeka's balance twice in one transaction; B commits a
+     transfer to Emeka in between. A sees two different values.
+==================================================================
+[A] BEGIN ISOLATION LEVEL READ COMMITTED  => BEGIN
+[A] SELECT balance FROM accounts WHERE account_number = '3010000002'
+      => {"balance":350000.00}
+[B] SELECT status, detail FROM transfer_funds('3010000003', '3010000002', 5000, 'MOBILE', 'I1')
+      => {"status":"SUCCESS","detail":"from balance 2420000.00, to balance 355000.00"}
+[A] SELECT balance FROM accounts WHERE account_number = '3010000002'
+      => {"balance":355000.00}
+[A] COMMIT  => COMMIT
+
+==================================================================
+ I2. REPEATABLE READ: one snapshot for the whole transaction
+     Same steps. A keeps seeing the balance and row count from its
+     first read (no non-repeatable read, no phantom rows).
+==================================================================
+[A] BEGIN ISOLATION LEVEL REPEATABLE READ  => BEGIN
+[A] SELECT a.balance, count(le.*) AS ledger_rows FROM accounts a LEFT JOIN ledger_entries le USING (account_id) WHERE a.account_number = '3010000002' GROUP BY a.balance
+      => {"balance":355000.00,"ledger_rows":3}
+[B] SELECT status, detail FROM transfer_funds('3010000003', '3010000002', 5000, 'MOBILE', 'I2')
+      => {"status":"SUCCESS","detail":"from balance 2415000.00, to balance 360000.00"}
+[A] SELECT a.balance, count(le.*) AS ledger_rows FROM accounts a LEFT JOIN ledger_entries le USING (account_id) WHERE a.account_number = '3010000002' GROUP BY a.balance
+      => {"balance":355000.00,"ledger_rows":3}
+[A] COMMIT  => COMMIT
+After COMMIT, A starts a new snapshot and sees B's transfer:
+[A] SELECT a.balance, count(le.*) AS ledger_rows FROM accounts a LEFT JOIN ledger_entries le USING (account_id) WHERE a.account_number = '3010000002' GROUP BY a.balance
+      => {"balance":360000.00,"ledger_rows":4}
+
+==================================================================
+ Setup for write skew: Adaeze and Emeka (both KYC Tier 2, daily limit
+ 200,000) each get a second account funded with 300,000.
+==================================================================
+setup: opened 3010000008 (Adaeze) and 3010000009 (Emeka), deposit txn ids 15, 16
+
+==================================================================
+ I3a. WRITE SKEW under READ COMMITTED (application-side limit check)
+      Adaeze sends 150,000 from EACH of her two accounts at the same
+      moment. Each request checks "sent today + 150,000 <= 200,000",
+      sees 0, and posts. The two writes touch DIFFERENT rows, so no lock
+      conflict happens and both commit: 300,000 sent against a 200,000 limit.
+==================================================================
+[A] BEGIN ISOLATION LEVEL READ COMMITTED  => BEGIN
+[B] BEGIN ISOLATION LEVEL READ COMMITTED  => BEGIN
+[A] SELECT customer_sent_today(customer_id) AS sent_today FROM customers WHERE bvn = '22200000001'
+      => {"sent_today":0}
+[B] SELECT customer_sent_today(customer_id) AS sent_today FROM customers WHERE bvn = '22200000001'
+      => {"sent_today":0}
+[A] SELECT post_transfer_unchecked('3010000001', '3010000002', 150000, 'WS-RC-A') AS txn_id
+      => {"txn_id":17}
+[B] SELECT post_transfer_unchecked('3010000008', '3010000003', 150000, 'WS-RC-B') AS txn_id
+      => {"txn_id":18}
+[A] COMMIT  => COMMIT
+[B] COMMIT  => COMMIT
+  RESULT: Adaeze sent 300000.00 today; her limit is 200000.00  -> LIMIT BROKEN (write skew)
+
+==================================================================
+ I3b. The same race under SERIALIZABLE (Emeka this time)
+      PostgreSQL's Serializable Snapshot Isolation tracks what each
+      transaction read. It finds the read/write dependency cycle and
+      aborts one of the two with SQLSTATE 40001.
+==================================================================
+[A] BEGIN ISOLATION LEVEL SERIALIZABLE  => BEGIN
+[B] BEGIN ISOLATION LEVEL SERIALIZABLE  => BEGIN
+[A] SELECT customer_sent_today(customer_id) AS sent_today FROM customers WHERE bvn = '22200000002'
+      => {"sent_today":0}
+[B] SELECT customer_sent_today(customer_id) AS sent_today FROM customers WHERE bvn = '22200000002'
+      => {"sent_today":0}
+[A] SELECT post_transfer_unchecked('3010000002', '3010000003', 150000, 'WS-SER-A') AS txn_id
+      => {"txn_id":19}
+[B] SELECT post_transfer_unchecked('3010000009', '3010000006', 150000, 'WS-SER-B') AS txn_id
+      => {"txn_id":20}
+[A] COMMIT  => COMMIT
+[B] COMMIT
+      => ERROR: could not serialize access due to read/write dependencies among transactions
+[B] ROLLBACK  => ROLLBACK
+  RESULT: Emeka sent 150000.00 today; his limit is 200000.00  -> within limit (B must retry, and its retry would be refused)
+
+==================================================================
+ I3c. The production fix at READ COMMITTED: transfer_funds() locks the
+      CUSTOMER row before checking the limit ("materialising the
+      conflict"). Emeka has 150,000 left today and sends 30,000 from each
+      account: the second request must wait, then see the first.
+==================================================================
+[A] BEGIN  => BEGIN
+[A] SELECT status, detail FROM transfer_funds('3010000002', '3010000003', 30000, 'MOBILE', 'WS fix A')
+      => {"status":"SUCCESS","detail":"from balance 330000.00, to balance 2745000.00"}
+[B] SELECT status, detail FROM transfer_funds('3010000009', '3010000006', 30000, 'MOBILE', 'WS fix B')  => sent; STILL RUNNING (blocked)
+    pg_stat_activity: session A (pid 29088) state=idle in transaction wait=Client:ClientRead blocked_by=nobody
+    pg_stat_activity: session B (pid 44708) state=active wait=Lock:transactionid blocked_by=A
+[A] COMMIT  => COMMIT
+[B] (sent statement) => completed: {"status":"FAILED","detail":"DAILY_LIMIT_EXCEEDED (sent today 180000.00, limit 200000.00, balance 300000.00)"}
+  RESULT: Emeka sent 180000.00 today; limit 200000.00  -> within limit
+
+==================================================================
+ I4. Guard rail: transfer_funds refuses to run at REPEATABLE READ
+==================================================================
+[A] BEGIN ISOLATION LEVEL REPEATABLE READ  => BEGIN
+[A] SELECT status FROM transfer_funds('3010000005', '3010000006', 100, 'WEB', 'I4')
+      => ERROR: transfer_funds must run at READ COMMITTED or SERIALIZABLE
+[A] ROLLBACK  => ROLLBACK
+[A] disconnected
+[B] disconnected

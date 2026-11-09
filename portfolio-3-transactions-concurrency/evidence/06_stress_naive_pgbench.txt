@@ -1,0 +1,29 @@
+pgbench (16.15)
+transaction type: C:\Users\THEODORA\advanced-database-portfolio\portfolio-3-transactions-concurrency\06_stress_naive.pgbench
+scaling factor: 1
+query mode: simple
+number of clients: 8
+number of threads: 4
+maximum number of tries: 20
+duration: 20 s
+number of transactions actually processed: 242
+number of failed transactions: 0 (0.000%)
+number of serialization failures: 0 (0.000%)
+number of deadlock failures: 0 (0.000%)
+number of transactions retried: 19 (7.851%)
+total number of retries: 21
+latency average = 716.336 ms
+initial connection time = 159.764 ms
+tps = 11.167951 (without initial connection time)
+statement latencies in milliseconds, failures and retries:
+         0.005           0           0  \set f random(1, 6)
+         0.001           0           0  \set t random(1, 6)
+         0.002           0           0  \if :t = :f
+         0.001           0           0  \set t 7
+         0.000           0           0  \endif
+         0.002           0           0  \set amt random(1, 50)
+         0.235           0           0  BEGIN;
+         0.702           0           0  SELECT balance AS seen_from FROM accounts WHERE account_number = '301000000' || :f 
+         0.407           0           0  SELECT balance AS seen_to   FROM accounts WHERE account_number = '301000000' || :t 
+       574.942           0          21  SELECT app_transfer_naive('301000000' || :f, '301000000' || :t, :amt, :seen_from, :seen_to);
+         1.090           0           0  COMMIT;

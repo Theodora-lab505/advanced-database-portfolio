@@ -1,0 +1,261 @@
+Border style is 2.
+==================================================================
+ C1. COMMIT: a transfer becomes permanent
+==================================================================
+SELECT account_number, balance FROM accounts
+ WHERE account_number IN ('3010000003', '3010000001') ORDER BY 1;
++----------------+------------+
+| account_number |  balance   |
++----------------+------------+
+| 3010000001     |  205000.00 |
+| 3010000003     | 2425000.00 |
++----------------+------------+
+
+BEGIN;
+BEGIN
+SELECT pg_current_xact_id() AS c1_xid 
+SELECT * FROM transfer_funds('3010000003', '3010000001', 10000, 'MOBILE', 'Invoice 17 payment', 'TRF-C1-COMMIT');
++--------+---------------+---------+-----------------------------------------------+
+| txn_id |   reference   | status  |                    detail                     |
++--------+---------------+---------+-----------------------------------------------+
+|     13 | TRF-C1-COMMIT | SUCCESS | from balance 2415000.00, to balance 215000.00 |
++--------+---------------+---------+-----------------------------------------------+
+
+COMMIT;
+COMMIT
+SELECT pg_xact_status('10305'::xid8) AS c1_transaction_status;
++-----------------------+
+| c1_transaction_status |
++-----------------------+
+| committed             |
++-----------------------+
+
+SELECT account_number, balance FROM accounts
+ WHERE account_number IN ('3010000003', '3010000001') ORDER BY 1;
++----------------+------------+
+| account_number |  balance   |
++----------------+------------+
+| 3010000001     |  215000.00 |
+| 3010000003     | 2415000.00 |
++----------------+------------+
+
+SELECT t.reference, le.entry_type, a.account_number, le.amount, le.balance_after
+  FROM transactions t
+  JOIN ledger_entries le ON le.txn_id = t.txn_id
+  JOIN accounts a ON a.account_id = le.account_id
+ WHERE t.reference = 'TRF-C1-COMMIT' ORDER BY le.entry_type DESC;
++---------------+------------+----------------+----------+---------------+
+|   reference   | entry_type | account_number |  amount  | balance_after |
++---------------+------------+----------------+----------+---------------+
+| TRF-C1-COMMIT | DR         | 3010000003     | 10000.00 |    2415000.00 |
+| TRF-C1-COMMIT | CR         | 3010000001     | 10000.00 |     215000.00 |
++---------------+------------+----------------+----------+---------------+
+
+==================================================================
+ C2. ROLLBACK: the application cancels; every change is undone
+==================================================================
+BEGIN;
+BEGIN
+SELECT pg_current_xact_id() AS c2_xid 
+SELECT * FROM transfer_funds('3010000003', '3010000002', 50000, 'WEB', 'Supplier payment', 'TRF-C2-ROLLBACK');
++--------+-----------------+---------+-----------------------------------------------+
+| txn_id |    reference    | status  |                    detail                     |
++--------+-----------------+---------+-----------------------------------------------+
+|     14 | TRF-C2-ROLLBACK | SUCCESS | from balance 2365000.00, to balance 400000.00 |
++--------+-----------------+---------+-----------------------------------------------+
+
+SELECT account_number, balance FROM accounts
+ WHERE account_number IN ('3010000003', '3010000002') ORDER BY 1;
++----------------+------------+
+| account_number |  balance   |
++----------------+------------+
+| 3010000002     |  400000.00 |
+| 3010000003     | 2365000.00 |
++----------------+------------+
+
+ROLLBACK;
+ROLLBACK
+SELECT pg_xact_status('10307'::xid8) AS c2_transaction_status;
++-----------------------+
+| c2_transaction_status |
++-----------------------+
+| aborted               |
++-----------------------+
+
+SELECT account_number, balance FROM accounts
+ WHERE account_number IN ('3010000003', '3010000002') ORDER BY 1;
++----------------+------------+
+| account_number |  balance   |
++----------------+------------+
+| 3010000002     |  350000.00 |
+| 3010000003     | 2415000.00 |
++----------------+------------+
+
+SELECT count(*) AS rows_with_reference_trf_c2 FROM transactions WHERE reference = 'TRF-C2-ROLLBACK';
++----------------------------+
+| rows_with_reference_trf_c2 |
++----------------------------+
+|                          0 |
++----------------------------+
+
+==================================================================
+ C3. An error aborts the WHOLE transaction (atomicity)
+==================================================================
+Step 1 succeeds, step 2 breaks chk_no_overdraft. After the error PostgreSQL
+refuses every further statement, and COMMIT is turned into ROLLBACK.
+BEGIN;
+BEGIN
+SELECT * FROM transfer_funds('3010000003', '3010000002', 5000, 'WEB', 'Part 1 of 2', 'TRF-C3-PART1');
++--------+--------------+---------+-----------------------------------------------+
+| txn_id |  reference   | status  |                    detail                     |
++--------+--------------+---------+-----------------------------------------------+
+|     15 | TRF-C3-PART1 | SUCCESS | from balance 2410000.00, to balance 355000.00 |
++--------+--------------+---------+-----------------------------------------------+
+
+UPDATE accounts SET balance = balance - 1000000 WHERE account_number = '3010000004';
+psql:C:/Users/THEODORA/advanced-database-portfolio/portfolio-3-transactions-concurrency/02_commit_rollback.sql:53: ERROR:  new row for relation "accounts" violates check constraint "chk_no_overdraft"
+DETAIL:  Failing row contains (6, 3010000004, 4, WAL01, NGN, -960000.00, ACTIVE, 2026-09-05 00:00:00+01, null).
+SELECT 'this statement is ignored' AS note;
+psql:C:/Users/THEODORA/advanced-database-portfolio/portfolio-3-transactions-concurrency/02_commit_rollback.sql:54: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+COMMIT;
+ROLLBACK
+SELECT count(*) AS rows_with_reference_trf_c3 FROM transactions WHERE reference = 'TRF-C3-PART1';
++----------------------------+
+| rows_with_reference_trf_c3 |
++----------------------------+
+|                          0 |
++----------------------------+
+
+==================================================================
+ C4. SAVEPOINTs: a payroll batch where one payment fails
+==================================================================
+Fatima pays three salaries in ONE transaction. The second beneficiary
+account does not exist. ROLLBACK TO SAVEPOINT undoes only that payment.
+BEGIN;
+BEGIN
+SAVEPOINT pay_adaeze;
+SAVEPOINT
+SELECT * FROM transfer_funds('3010000003', '3010000001', 85000, 'WEB', 'Salary Nov 2026', 'PAY-NOV-ADAEZE');
++--------+----------------+---------+-----------------------------------------------+
+| txn_id |   reference    | status  |                    detail                     |
++--------+----------------+---------+-----------------------------------------------+
+|     16 | PAY-NOV-ADAEZE | SUCCESS | from balance 2330000.00, to balance 300000.00 |
++--------+----------------+---------+-----------------------------------------------+
+
+RELEASE SAVEPOINT pay_adaeze;
+RELEASE
+SAVEPOINT pay_unknown;
+SAVEPOINT
+SELECT * FROM transfer_funds('3010000003', '3019999999', 85000, 'WEB', 'Salary Nov 2026', 'PAY-NOV-UNKNOWN');
+psql:C:/Users/THEODORA/advanced-database-portfolio/portfolio-3-transactions-concurrency/02_commit_rollback.sql:69: ERROR:  Unknown account 3019999999
+CONTEXT:  PL/pgSQL function transfer_funds(text,text,numeric,text,text,text) line 44 at RAISE
+ROLLBACK TO SAVEPOINT pay_unknown;
+ROLLBACK
+SAVEPOINT pay_emeka;
+SAVEPOINT
+SELECT * FROM transfer_funds('3010000003', '3010000002', 85000, 'WEB', 'Salary Nov 2026', 'PAY-NOV-EMEKA');
++--------+---------------+---------+-----------------------------------------------+
+| txn_id |   reference   | status  |                    detail                     |
++--------+---------------+---------+-----------------------------------------------+
+|     17 | PAY-NOV-EMEKA | SUCCESS | from balance 2245000.00, to balance 435000.00 |
++--------+---------------+---------+-----------------------------------------------+
+
+RELEASE SAVEPOINT pay_emeka;
+RELEASE
+COMMIT;
+COMMIT
+SELECT reference, status, amount FROM transactions WHERE reference LIKE 'PAY-NOV-%' ORDER BY reference;
++----------------+---------+----------+
+|   reference    | status  |  amount  |
++----------------+---------+----------+
+| PAY-NOV-ADAEZE | SUCCESS | 85000.00 |
+| PAY-NOV-EMEKA  | SUCCESS | 85000.00 |
++----------------+---------+----------+
+
+==================================================================
+ C5. Business failures are COMMITTED as FAILED records, not raised
+==================================================================
+Tunde is KYC Tier 1 (daily limit 50,000) with a balance of 40,000.
+SELECT * FROM transfer_funds('3010000004', '3010000001', 30000, 'USSD', 'Rent part 1', 'TRF-C5-RENT1');
++--------+--------------+---------+---------------------------------------------+
+| txn_id |  reference   | status  |                   detail                    |
++--------+--------------+---------+---------------------------------------------+
+|     18 | TRF-C5-RENT1 | SUCCESS | from balance 10000.00, to balance 330000.00 |
++--------+--------------+---------+---------------------------------------------+
+
+SELECT * FROM transfer_funds('3010000004', '3010000001', 25000, 'USSD', 'Rent part 2', 'TRF-C5-RENT2');
++--------+--------------+--------+------------------------------------------------------------------------------+
+| txn_id |  reference   | status |                                    detail                                    |
++--------+--------------+--------+------------------------------------------------------------------------------+
+|     19 | TRF-C5-RENT2 | FAILED | DAILY_LIMIT_EXCEEDED (sent today 30000.00, limit 50000.00, balance 10000.00) |
++--------+--------------+--------+------------------------------------------------------------------------------+
+
+Ibrahim has a zero balance:
+SELECT * FROM transfer_funds('3010000007', '3010000001', 1000, 'USSD', NULL, 'TRF-C5-NOFUNDS');
++--------+----------------+--------+-----------------------------------------------------------------+
+| txn_id |   reference    | status |                             detail                              |
++--------+----------------+--------+-----------------------------------------------------------------+
+|     20 | TRF-C5-NOFUNDS | FAILED | INSUFFICIENT_FUNDS (sent today 0, limit 50000.00, balance 0.00) |
++--------+----------------+--------+-----------------------------------------------------------------+
+
+Emeka's account is frozen by Compliance, then a transfer to it is attempted:
+UPDATE accounts SET status = 'FROZEN' WHERE account_number = '3010000002';
+UPDATE 1
+SELECT * FROM transfer_funds('3010000005', '3010000002', 1000, 'WEB', NULL, 'TRF-C5-FROZEN');
++--------+---------------+--------+------------------------------------------------------------------------+
+| txn_id |   reference   | status |                                 detail                                 |
++--------+---------------+--------+------------------------------------------------------------------------+
+|     21 | TRF-C5-FROZEN | FAILED | ACCOUNT_NOT_ACTIVE (sent today 0, limit 5000000.00, balance 800000.00) |
++--------+---------------+--------+------------------------------------------------------------------------+
+
+UPDATE accounts SET status = 'ACTIVE' WHERE account_number = '3010000002';
+UPDATE 1
+Idempotency: the app times out and retries TRF-C5-RENT1. It must NOT pay twice:
+SELECT * FROM transfer_funds('3010000004', '3010000001', 30000, 'USSD', 'Rent part 1', 'TRF-C5-RENT1');
++--------+--------------+---------+------------------------------------------------------------------+
+| txn_id |  reference   | status  |                              detail                              |
++--------+--------------+---------+------------------------------------------------------------------+
+|     18 | TRF-C5-RENT1 | SUCCESS | DUPLICATE: reference already processed, original result returned |
++--------+--------------+---------+------------------------------------------------------------------+
+
+SELECT t.reference, t.status, t.failure_reason, count(le.entry_id) AS ledger_legs
+  FROM transactions t LEFT JOIN ledger_entries le ON le.txn_id = t.txn_id
+ WHERE t.reference LIKE 'TRF-C5-%'
+ GROUP BY t.txn_id ORDER BY t.txn_id;
++----------------+---------+----------------------+-------------+
+|   reference    | status  |    failure_reason    | ledger_legs |
++----------------+---------+----------------------+-------------+
+| TRF-C5-RENT1   | SUCCESS |                      |           2 |
+| TRF-C5-RENT2   | FAILED  | DAILY_LIMIT_EXCEEDED |           0 |
+| TRF-C5-NOFUNDS | FAILED  | INSUFFICIENT_FUNDS   |           0 |
+| TRF-C5-FROZEN  | FAILED  | ACCOUNT_NOT_ACTIVE   |           0 |
++----------------+---------+----------------------+-------------+
+
+SELECT account_number, balance FROM accounts WHERE account_number = '3010000004';
++----------------+----------+
+| account_number | balance  |
++----------------+----------+
+| 3010000004     | 10000.00 |
++----------------+----------+
+
+The freeze/unfreeze was captured by the Portfolio 1 audit trigger:
+SELECT action, old_data ->> 'status' AS old_status, new_data ->> 'status' AS new_status, changed_by
+  FROM audit_log ORDER BY audit_id;
++--------+------------+------------+---------------+
+| action | old_status | new_status |  changed_by   |
++--------+------------+------------+---------------+
+| UPDATE | ACTIVE     | FROZEN     | kobotrust_app |
+| UPDATE | FROZEN     | ACTIVE     | kobotrust_app |
++--------+------------+------------+---------------+
+
+==================================================================
+ Consistency after all of the above
+==================================================================
+SELECT (SELECT SUM(balance) FROM accounts)                          AS trial_balance,
+       (SELECT count(*) FROM v_balance_audit WHERE difference <> 0) AS balance_mismatches;
++---------------+--------------------+
+| trial_balance | balance_mismatches |
++---------------+--------------------+
+|          0.00 |                  0 |
++---------------+--------------------+
+

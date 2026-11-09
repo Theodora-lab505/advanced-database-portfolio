@@ -1,0 +1,94 @@
+[A] connected as kobotrust_app, backend pid 26568
+[B] connected as kobotrust_app, backend pid 44608
+
+==================================================================
+ L1. LOST UPDATE under READ COMMITTED (read, compute in app, write back)
+     Tunde has 40,000. Two POS withdrawals (30,000 and 25,000) arrive
+     together. Each one reads 40,000, decides there is enough money,
+     and writes back "balance = 40,000 - amount".
+==================================================================
+[A] BEGIN  => BEGIN
+[A] SELECT balance FROM accounts WHERE account_number = '3010000004'
+      => {"balance":40000.00}
+[B] BEGIN  => BEGIN
+[B] SELECT balance FROM accounts WHERE account_number = '3010000004'
+      => {"balance":40000.00}
+[A] SELECT app_withdraw_naive('3010000004', 30000, 40000, 'LU-RC-A') AS result
+      => {"result":"PAID 30000, balance written = 10000"}
+[A] COMMIT  => COMMIT
+[B] SELECT app_withdraw_naive('3010000004', 25000, 40000, 'LU-RC-B') AS result
+      => {"result":"PAID 25000, balance written = 15000"}
+[B] COMMIT  => COMMIT
+  RESULT: 55,000 was paid out of an account holding 40,000.
+  The stored balance shows 15,000 and hides it; the ledger shows the truth:
+  stored_balance=15000.00  ledger_balance=-15000.00  difference=30000.00
+  chk_no_overdraft never fired, because every value written was positive.
+
+==================================================================
+ L2. Fix 1: REPEATABLE READ detects the conflict
+     Emeka has 350,000. Withdrawals of 300,000 and 100,000, same steps.
+==================================================================
+[A] BEGIN ISOLATION LEVEL REPEATABLE READ  => BEGIN
+[A] SELECT balance FROM accounts WHERE account_number = '3010000002'
+      => {"balance":350000.00}
+[B] BEGIN ISOLATION LEVEL REPEATABLE READ  => BEGIN
+[B] SELECT balance FROM accounts WHERE account_number = '3010000002'
+      => {"balance":350000.00}
+[A] SELECT app_withdraw_naive('3010000002', 300000, 350000, 'LU-RR-A') AS result
+      => {"result":"PAID 300000, balance written = 50000"}
+[A] COMMIT  => COMMIT
+[B] SELECT app_withdraw_naive('3010000002', 100000, 350000, 'LU-RR-B') AS result
+      => ERROR: could not serialize access due to concurrent update
+[B] ROLLBACK  => ROLLBACK
+  B retries from the start in a new transaction and now sees the real balance:
+[B] BEGIN ISOLATION LEVEL REPEATABLE READ  => BEGIN
+[B] SELECT balance FROM accounts WHERE account_number = '3010000002'
+      => {"balance":50000.00}
+[B] SELECT app_withdraw_naive('3010000002', 100000, 50000, 'LU-RR-B2') AS result
+      => {"result":"REJECTED: balance 50000 is less than 100000"}
+[B] ROLLBACK  => ROLLBACK
+  stored_balance=50000.00  ledger_balance=50000.00  difference=0.00
+
+==================================================================
+ L3. Fix 2: pessimistic locking with SELECT ... FOR UPDATE
+     Fatima has 2,425,000. Withdrawals of 2,000,000 and 1,000,000.
+     B's read waits until A finishes, then returns the NEW balance.
+==================================================================
+[A] BEGIN  => BEGIN
+[A] SELECT balance FROM accounts WHERE account_number = '3010000003' FOR UPDATE
+      => {"balance":2425000.00}
+[B] BEGIN  => BEGIN
+[B] SELECT balance FROM accounts WHERE account_number = '3010000003' FOR UPDATE  => sent; STILL RUNNING (blocked)
+    pg_stat_activity: session A (pid 26568) state=idle in transaction wait=Client:ClientRead blocked_by=nobody
+    pg_stat_activity: session B (pid 44608) state=active wait=Lock:transactionid blocked_by=A
+[A] SELECT app_withdraw_naive('3010000003', 2000000, 2425000, 'LU-FU-A') AS result
+      => {"result":"PAID 2000000, balance written = 425000"}
+[A] COMMIT  => COMMIT
+[B] (sent statement) => completed: {"balance":425000.00}
+[B] SELECT app_withdraw_naive('3010000003', 1000000, 425000, 'LU-FU-B') AS result
+      => {"result":"REJECTED: balance 425000 is less than 1000000"}
+[B] COMMIT  => COMMIT
+  stored_balance=425000.00  ledger_balance=425000.00  difference=0.00
+
+==================================================================
+ L4. Fix 3 (production): transfer_funds() - lock, re-check, then a
+     RELATIVE update (balance = balance - x). Fatima now has 425,000;
+     two transfers of 300,000 and 200,000 are sent at the same time.
+==================================================================
+[A] BEGIN  => BEGIN
+[A] SELECT status, detail FROM transfer_funds('3010000003', '3010000001', 300000, 'WEB', 'L4 A')
+      => {"status":"SUCCESS","detail":"from balance 125000.00, to balance 505000.00"}
+[B] SELECT status, detail FROM transfer_funds('3010000003', '3010000002', 200000, 'WEB', 'L4 B')  => sent; STILL RUNNING (blocked)
+    pg_stat_activity: session A (pid 26568) state=idle in transaction wait=Client:ClientRead blocked_by=nobody
+    pg_stat_activity: session B (pid 44608) state=active wait=Lock:transactionid blocked_by=A
+[A] COMMIT  => COMMIT
+[B] (sent statement) => completed: {"status":"FAILED","detail":"INSUFFICIENT_FUNDS (sent today 300000.00, limit 5000000.00, balance 125000.00)"}
+  stored_balance=125000.00  ledger_balance=125000.00  difference=0.00
+
+==================================================================
+ Reconciliation: which accounts disagree with the ledger?
+ Only Tunde's, the one account where the anti-pattern ran unprotected.
+==================================================================
+  3010000004  stored=15000.00  ledger=-15000.00  difference=30000.00
+[A] disconnected
+[B] disconnected

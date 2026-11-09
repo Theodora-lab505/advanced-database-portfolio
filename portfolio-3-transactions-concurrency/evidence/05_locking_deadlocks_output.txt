@@ -1,0 +1,72 @@
+[A] connected as kobotrust_app, backend pid 46700
+[B] connected as kobotrust_app, backend pid 24168
+
+==================================================================
+ K1. Row lock wait, observed live, and lock_timeout
+     A updates Fatima's account and keeps the transaction open.
+     B tries to update the same row with lock_timeout = 2s.
+==================================================================
+[A] BEGIN  => BEGIN
+[A] UPDATE accounts SET balance = balance - 1000 WHERE account_number = '3010000003'  => UPDATE 1
+[B] SET lock_timeout = '2s'  => SET
+[B] UPDATE accounts SET balance = balance + 1 WHERE account_number = '3010000003'  => sent; STILL RUNNING (blocked)
+    pg_stat_activity: session A (pid 46700) state=idle in transaction wait=Client:ClientRead blocked_by=nobody
+    pg_stat_activity: session B (pid 24168) state=active wait=Lock:transactionid blocked_by=A
+    ... the observer can also see the lock itself in pg_locks:
+    pg_locks: session A transactionid ExclusiveLock granted=t
+    pg_locks: session B tuple ExclusiveLock granted=t
+    pg_locks: session B transactionid ExclusiveLock granted=t
+    pg_locks: session B transactionid ShareLock granted=f
+
+[B] (sent statement) => ERROR: canceling statement due to lock timeout
+[B] RESET lock_timeout  => RESET
+[A] ROLLBACK  => ROLLBACK
+
+
+==================================================================
+ K2. DEADLOCK: two opposite transfers that lock accounts in arrival order
+     A: Fatima -> Adaeze 1,000      B: Adaeze -> Fatima 500
+     A locks Fatima, B locks Adaeze, then each needs the other's row.
+==================================================================
+[A] BEGIN  => BEGIN
+[B] BEGIN  => BEGIN
+[A] UPDATE accounts SET balance = balance - 1000 WHERE account_number = '3010000003'  => UPDATE 1
+[B] UPDATE accounts SET balance = balance - 500  WHERE account_number = '3010000001'  => UPDATE 1
+[A] UPDATE accounts SET balance = balance + 1000 WHERE account_number = '3010000001'  => sent; STILL RUNNING (blocked)
+    pg_stat_activity: session A (pid 46700) state=active wait=Lock:transactionid blocked_by=B
+    pg_stat_activity: session B (pid 24168) state=idle in transaction wait=Client:ClientRead blocked_by=nobody
+[B] UPDATE accounts SET balance = balance + 500  WHERE account_number = '3010000003'  => sent; finished
+    ... A waits for B and B waits for A. After deadlock_timeout (1s)
+    PostgreSQL's deadlock detector finds the cycle and cancels one of them:
+
+[A] (sent statement) => ERROR: deadlock detected
+[B] (sent statement) => completed: UPDATE 1
+[A] ROLLBACK  => ROLLBACK
+[B] ROLLBACK  => ROLLBACK
+
+
+  pg_stat_database.deadlocks: 0 -> 1
+
+==================================================================
+ K3. The fix: transfer_funds() always locks the lower account_id first.
+     The same two opposite transfers now queue instead of deadlocking:
+     B waits for its FIRST lock while holding nothing, so no cycle forms.
+==================================================================
+[A] BEGIN  => BEGIN
+[A] SELECT status, detail FROM transfer_funds('3010000003', '3010000001', 1000, 'WEB', 'K3 A')
+      => {"status":"SUCCESS","detail":"from balance 2424000.00, to balance 206000.00"}
+[B] SELECT status, detail FROM transfer_funds('3010000001', '3010000003', 500, 'WEB', 'K3 B')  => sent; STILL RUNNING (blocked)
+    pg_stat_activity: session A (pid 46700) state=idle in transaction wait=Client:ClientRead blocked_by=nobody
+    pg_stat_activity: session B (pid 24168) state=active wait=Lock:transactionid blocked_by=A
+
+    ... still waiting after deadlock_timeout, with no deadlock reported:
+    pg_stat_activity: session A (pid 46700) state=idle in transaction wait=Client:ClientRead blocked_by=nobody
+    pg_stat_activity: session B (pid 24168) state=active wait=Lock:transactionid blocked_by=A
+[A] COMMIT  => COMMIT
+[B] (sent statement) => completed: {"status":"SUCCESS","detail":"from balance 205500.00, to balance 2424500.00"}
+
+
+  pg_stat_database.deadlocks: 1 -> 1
+  trial balance = 0.00, mismatches = 0
+[A] disconnected
+[B] disconnected
