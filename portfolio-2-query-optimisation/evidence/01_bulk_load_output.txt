@@ -1,0 +1,99 @@
+Timing is on.
+DO
+Time: 5.489 ms
+ setseed 
+---------
+ 
+(1 row)
+
+Time: 0.488 ms
+BEGIN
+Time: 0.162 ms
+ALTER TABLE
+Time: 0.427 ms
+INSERT 0 50000
+Time: 1287.240 ms (00:01.287)
+INSERT 0 74905
+Time: 1240.969 ms (00:01.241)
+SELECT 74905
+Time: 67.996 ms
+ALTER TABLE
+Time: 25.089 ms
+Time: 8.172 ms
+Time: 0.200 ms
+Time: 0.070 ms
+CREATE TABLE
+Time: 1.511 ms
+INSERT 0 74905
+Time: 87.631 ms
+INSERT 0 925000
+Time: 8617.618 ms (00:08.618)
+Time: 6.093 ms
+Time: 3.438 ms
+SELECT 999905
+Time: 3661.319 ms (00:03.661)
+INSERT 0 999905
+Time: 36201.374 ms (00:36.201)
+INSERT 0 1952196
+Time: 104734.157 ms (01:44.734)
+ setval 
+--------
+ 999917
+(1 row)
+
+Time: 6.878 ms
+ setval  
+---------
+ 1952218
+(1 row)
+
+Time: 1.218 ms
+UPDATE 74907
+Time: 10423.138 ms (00:10.423)
+psql:C:/Users/THEODORA/advanced-database-portfolio/portfolio-2-query-optimisation/01_bulk_data.sql:240: NOTICE:  Double-entry check passed: every transaction has DR = CR
+DO
+Time: 8068.409 ms (00:08.068)
+ALTER TABLE
+Time: 2.940 ms
+COMMIT
+Time: 4.087 ms
+VACUUM
+Time: 10348.287 ms (00:10.348)
+
+================ Data volume after bulk load ================
+Border style is 2.
++----------------+-----------+------------+
+|   table_name   | row_count | total_size |
++----------------+-----------+------------+
+| customers      |     50006 | 15 MB      |
+| accounts       |     74914 | 23 MB      |
+| transactions   |    999917 | 217 MB     |
+| ledger_entries |   1952218 | 275 MB     |
++----------------+-----------+------------+
+(4 rows)
+
+Time: 194.641 ms
+Transaction mix
++------------+----------+--------+------+
+|  txn_type  |  status  |  txns  | pct  |
++------------+----------+--------+------+
+| TRANSFER   | SUCCESS  | 654884 | 65.5 |
+| DEPOSIT    | SUCCESS  | 213679 | 21.4 |
+| WITHDRAWAL | SUCCESS  | 107544 | 10.8 |
+| TRANSFER   | FAILED   |  20504 |  2.1 |
+| WITHDRAWAL | FAILED   |   3304 |  0.3 |
+| TRANSFER   | REVERSED |      1 |  0.0 |
+| REVERSAL   | SUCCESS  |      1 |  0.0 |
++------------+----------+--------+------+
+(7 rows)
+
+Time: 161.320 ms
+Integrity after load (all three must be 0)
++---------------+--------------------+--------------------+
+| trial_balance | balance_mismatches | overdrawn_accounts |
++---------------+--------------------+--------------------+
+|          0.00 |                  0 |                  0 |
++---------------+--------------------+--------------------+
+(1 row)
+
+Time: 1206.027 ms (00:01.206)

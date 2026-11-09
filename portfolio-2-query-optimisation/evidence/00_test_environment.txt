@@ -1,0 +1,6 @@
+﻿Run date      : 2026-11-09 15:16
+PostgreSQL    : 16.15 (default configuration: shared_buffers 128MB, work_mem 4MB)
+CPU           : Intel(R) Core(TM) Ultra 7 155U
+On AC power   : True
+Cooldown      : 15 s before each benchmark
+Total runtime : 8 min

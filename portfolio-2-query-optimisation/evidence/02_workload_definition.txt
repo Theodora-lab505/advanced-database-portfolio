@@ -1,0 +1,21 @@
+psql:C:/Users/THEODORA/advanced-database-portfolio/portfolio-2-query-optimisation/02_define_queries.sql:10: NOTICE:  schema "perf" does not exist, skipping
+DROP SCHEMA
+CREATE SCHEMA
+CREATE TABLE
+CREATE TABLE
+INSERT 0 9
+CREATE FUNCTION
+Workload defined:
+ qid |                         title                         
+-----+-------------------------------------------------------
+ Q1  | Account statement (latest 20 entries)
+ Q2  | Daily outflow for KYC limit check
+ Q3  | Look up a transaction by reference
+ Q4a | Daily channel report (non-sargable filter)
+ Q4b | Daily channel report (sargable rewrite)
+ Q5  | Six-month volume report
+ Q6  | Failed transactions dashboard (September)
+ Q7  | Top 10 customer accounts by outflow (August)
+ W1  | Write cost: post 5,000 transfers (10,000 ledger rows)
+(9 rows)
+

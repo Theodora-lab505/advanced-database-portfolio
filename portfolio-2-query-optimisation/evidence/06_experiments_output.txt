@@ -1,0 +1,207 @@
+Border style is 2.
+==================================================================
+ E1. Why does Q5 use an index for 26% of the table?
+==================================================================
+Physical correlation: 1.0 means rows are stored on disk in created_at order,
+so an index range scan reads one contiguous slice of the table.
++------------+-------------+
+|  attname   | correlation |
++------------+-------------+
+| txn_id     |           1 |
+| status     |  0.94754845 |
+| created_at |           1 |
++------------+-------------+
+
+
+==================================================================
+ E2. Q5 sort spills to disk under the default work_mem (4MB)
+==================================================================
+--- E2a: work_mem = 4MB (default)
+SET
++----------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+|                                                                              QUERY PLAN                                                                              |
++----------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+| GroupAggregate (actual rows=18 loops=1)                                                                                                                              |
+|   Group Key: (date_trunc('month'::text, created_at)), txn_type                                                                                                       |
+|   Buffers: shared hit=4979, temp read=1130 written=1134                                                                                                              |
+|   ->  Sort (actual rows=262097 loops=1)                                                                                                                              |
+|         Sort Key: (date_trunc('month'::text, created_at)), txn_type                                                                                                  |
+|         Sort Method: external merge  Disk: 9040kB                                                                                                                    |
+|         Buffers: shared hit=4979, temp read=1130 written=1134                                                                                                        |
+|         ->  Index Scan using ix_txn_created_at on transactions (actual rows=262097 loops=1)                                                                          |
+|               Index Cond: ((created_at >= '2026-01-01 00:00:00+01'::timestamp with time zone) AND (created_at < '2026-07-01 00:00:00+01'::timestamp with time zone)) |
+|               Buffers: shared hit=4973                                                                                                                               |
+| Planning:                                                                                                                                                            |
+|   Buffers: shared hit=155                                                                                                                                            |
+| Planning Time: 3.194 ms                                                                                                                                              |
+| Execution Time: 189.952 ms                                                                                                                                           |
++----------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+
+--- E2b: work_mem = 64MB for this session only
+SET
++----------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+|                                                                              QUERY PLAN                                                                              |
++----------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+| GroupAggregate (actual rows=18 loops=1)                                                                                                                              |
+|   Group Key: (date_trunc('month'::text, created_at)), txn_type                                                                                                       |
+|   Buffers: shared hit=4973                                                                                                                                           |
+|   ->  Sort (actual rows=262097 loops=1)                                                                                                                              |
+|         Sort Key: (date_trunc('month'::text, created_at)), txn_type                                                                                                  |
+|         Sort Method: quicksort  Memory: 19698kB                                                                                                                      |
+|         Buffers: shared hit=4973                                                                                                                                     |
+|         ->  Index Scan using ix_txn_created_at on transactions (actual rows=262097 loops=1)                                                                          |
+|               Index Cond: ((created_at >= '2026-01-01 00:00:00+01'::timestamp with time zone) AND (created_at < '2026-07-01 00:00:00+01'::timestamp with time zone)) |
+|               Buffers: shared hit=4973                                                                                                                               |
+| Planning Time: 0.171 ms                                                                                                                                              |
+| Execution Time: 129.316 ms                                                                                                                                           |
++----------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+
+RESET
+
+==================================================================
+ E3. Q7: was the planner right to keep a hash join + full ledger scan?
+==================================================================
+Compare total shared buffers (pages touched) on the top line of each plan.
+--- E3a: planner default (hash join)
++----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+|                                                                                                   QUERY PLAN                                                                                                   |
++----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+| Limit (actual rows=10 loops=1)                                                                                                                                                                                 |
+|   Buffers: shared hit=3575 read=20123 written=2                                                                                                                                                                |
+|   ->  Sort (actual rows=10 loops=1)                                                                                                                                                                            |
+|         Sort Key: (sum(le.amount)) DESC                                                                                                                                                                        |
+|         Sort Method: top-N heapsort  Memory: 26kB                                                                                                                                                              |
+|         Buffers: shared hit=3575 read=20123 written=2                                                                                                                                                          |
+|         ->  Finalize GroupAggregate (actual rows=29214 loops=1)                                                                                                                                                |
+|               Group Key: a.account_number                                                                                                                                                                      |
+|               Buffers: shared hit=3572 read=20123 written=2                                                                                                                                                    |
+|               ->  Gather Merge (actual rows=34169 loops=1)                                                                                                                                                     |
+|                     Workers Planned: 2                                                                                                                                                                         |
+|                     Workers Launched: 2                                                                                                                                                                        |
+|                     Buffers: shared hit=3572 read=20123 written=2                                                                                                                                              |
+|                     ->  Partial GroupAggregate (actual rows=11390 loops=3)                                                                                                                                     |
+|                           Group Key: a.account_number                                                                                                                                                          |
+|                           Buffers: shared hit=3572 read=20123 written=2                                                                                                                                        |
+|                           ->  Sort (actual rows=12347 loops=3)                                                                                                                                                 |
+|                                 Sort Key: a.account_number                                                                                                                                                     |
+|                                 Sort Method: quicksort  Memory: 1023kB                                                                                                                                         |
+|                                 Buffers: shared hit=3572 read=20123 written=2                                                                                                                                  |
+|                                 Worker 0:  Sort Method: quicksort  Memory: 899kB                                                                                                                               |
+|                                 Worker 1:  Sort Method: quicksort  Memory: 966kB                                                                                                                               |
+|                                 ->  Parallel Hash Join (actual rows=12347 loops=3)                                                                                                                             |
+|                                       Hash Cond: (le.account_id = a.account_id)                                                                                                                                |
+|                                       Buffers: shared hit=3558 read=20123 written=2                                                                                                                            |
+|                                       ->  Parallel Hash Join (actual rows=14626 loops=3)                                                                                                                       |
+|                                             Hash Cond: (le.txn_id = t.txn_id)                                                                                                                                  |
+|                                             Buffers: shared hit=1604 read=20123 written=2                                                                                                                      |
+|                                             ->  Parallel Seq Scan on ledger_entries le (actual rows=325370 loops=3)                                                                                            |
+|                                                   Filter: (entry_type = 'DR'::bpchar)                                                                                                                          |
+|                                                   Rows Removed by Filter: 325370                                                                                                                               |
+|                                                   Buffers: shared hit=749 read=20123 written=2                                                                                                                 |
+|                                             ->  Parallel Hash (actual rows=14626 loops=3)                                                                                                                      |
+|                                                   Buckets: 65536  Batches: 1  Memory Usage: 2240kB                                                                                                             |
+|                                                   Buffers: shared hit=855                                                                                                                                      |
+|                                                   ->  Parallel Index Scan using ix_txn_created_at on transactions t (actual rows=43878 loops=1)                                                                |
+|                                                         Index Cond: ((created_at >= '2026-08-01 00:00:00+01'::timestamp with time zone) AND (created_at < '2026-09-01 00:00:00+01'::timestamp with time zone)) |
+|                                                         Filter: ((status)::text = 'SUCCESS'::text)                                                                                                             |
+|                                                         Rows Removed by Filter: 1161                                                                                                                           |
+|                                                         Buffers: shared hit=855                                                                                                                                |
+|                                       ->  Parallel Hash (actual rows=24971 loops=3)                                                                                                                            |
+|                                             Buckets: 131072  Batches: 1  Memory Usage: 5152kB                                                                                                                  |
+|                                             Buffers: shared hit=1924                                                                                                                                           |
+|                                             ->  Parallel Seq Scan on accounts a (actual rows=74912 loops=1)                                                                                                    |
+|                                                   Filter: (customer_id IS NOT NULL)                                                                                                                            |
+|                                                   Rows Removed by Filter: 2                                                                                                                                    |
+|                                                   Buffers: shared hit=1924                                                                                                                                     |
+| Planning:                                                                                                                                                                                                      |
+|   Buffers: shared hit=543 read=4                                                                                                                                                                               |
+| Planning Time: 6.700 ms                                                                                                                                                                                        |
+| Execution Time: 266.106 ms                                                                                                                                                                                     |
++----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+
+--- E3b: hash joins disabled, forcing index nested loops via uq_entry
+SET
++----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+|                                                                                                   QUERY PLAN                                                                                                   |
++----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+| Limit (actual rows=10 loops=1)                                                                                                                                                                                 |
+|   Buffers: shared hit=178760 read=20217 written=31, temp read=4459 written=4575                                                                                                                                |
+|   ->  Sort (actual rows=10 loops=1)                                                                                                                                                                            |
+|         Sort Key: (sum(le.amount)) DESC                                                                                                                                                                        |
+|         Sort Method: top-N heapsort  Memory: 26kB                                                                                                                                                              |
+|         Buffers: shared hit=178760 read=20217 written=31, temp read=4459 written=4575                                                                                                                          |
+|         ->  Finalize GroupAggregate (actual rows=29214 loops=1)                                                                                                                                                |
+|               Group Key: a.account_number                                                                                                                                                                      |
+|               Buffers: shared hit=178760 read=20217 written=31, temp read=4459 written=4575                                                                                                                    |
+|               ->  Gather Merge (actual rows=34113 loops=1)                                                                                                                                                     |
+|                     Workers Planned: 2                                                                                                                                                                         |
+|                     Workers Launched: 2                                                                                                                                                                        |
+|                     Buffers: shared hit=178760 read=20217 written=31, temp read=4459 written=4575                                                                                                              |
+|                     ->  Partial GroupAggregate (actual rows=11371 loops=3)                                                                                                                                     |
+|                           Group Key: a.account_number                                                                                                                                                          |
+|                           Buffers: shared hit=178760 read=20217 written=31, temp read=4459 written=4575                                                                                                        |
+|                           ->  Sort (actual rows=12347 loops=3)                                                                                                                                                 |
+|                                 Sort Key: a.account_number                                                                                                                                                     |
+|                                 Sort Method: quicksort  Memory: 991kB                                                                                                                                          |
+|                                 Buffers: shared hit=178760 read=20217 written=31, temp read=4459 written=4575                                                                                                  |
+|                                 Worker 0:  Sort Method: quicksort  Memory: 998kB                                                                                                                               |
+|                                 Worker 1:  Sort Method: quicksort  Memory: 900kB                                                                                                                               |
+|                                 ->  Nested Loop (actual rows=12347 loops=3)                                                                                                                                    |
+|                                       Buffers: shared hit=178746 read=20217 written=31, temp read=4459 written=4575                                                                                            |
+|                                       ->  Merge Join (actual rows=14626 loops=3)                                                                                                                               |
+|                                             Merge Cond: (le.txn_id = t.txn_id)                                                                                                                                 |
+|                                             Buffers: shared hit=3422 read=20027, temp read=4459 written=4575                                                                                                   |
+|                                             ->  Sort (actual rows=311161 loops=3)                                                                                                                              |
+|                                                   Sort Key: le.txn_id                                                                                                                                          |
+|                                                   Sort Method: external merge  Disk: 14600kB                                                                                                                   |
+|                                                   Buffers: shared hit=855 read=20027, temp read=4459 written=4575                                                                                              |
+|                                                   Worker 0:  Sort Method: external merge  Disk: 11136kB                                                                                                        |
+|                                                   Worker 1:  Sort Method: external merge  Disk: 10728kB                                                                                                        |
+|                                                   ->  Parallel Seq Scan on ledger_entries le (actual rows=325370 loops=3)                                                                                      |
+|                                                         Filter: (entry_type = 'DR'::bpchar)                                                                                                                    |
+|                                                         Rows Removed by Filter: 325370                                                                                                                         |
+|                                                         Buffers: shared hit=845 read=20027                                                                                                                     |
+|                                             ->  Sort (actual rows=43878 loops=3)                                                                                                                               |
+|                                                   Sort Key: t.txn_id                                                                                                                                           |
+|                                                   Sort Method: quicksort  Memory: 1537kB                                                                                                                       |
+|                                                   Buffers: shared hit=2567                                                                                                                                     |
+|                                                   Worker 0:  Sort Method: quicksort  Memory: 1537kB                                                                                                            |
+|                                                   Worker 1:  Sort Method: quicksort  Memory: 1537kB                                                                                                            |
+|                                                   ->  Index Scan using ix_txn_created_at on transactions t (actual rows=43878 loops=3)                                                                         |
+|                                                         Index Cond: ((created_at >= '2026-08-01 00:00:00+01'::timestamp with time zone) AND (created_at < '2026-09-01 00:00:00+01'::timestamp with time zone)) |
+|                                                         Filter: ((status)::text = 'SUCCESS'::text)                                                                                                             |
+|                                                         Rows Removed by Filter: 1161                                                                                                                           |
+|                                                         Buffers: shared hit=2567                                                                                                                               |
+|                                       ->  Index Scan using accounts_pkey on accounts a (actual rows=1 loops=43878)                                                                                             |
+|                                             Index Cond: (account_id = le.account_id)                                                                                                                           |
+|                                             Filter: (customer_id IS NOT NULL)                                                                                                                                  |
+|                                             Rows Removed by Filter: 0                                                                                                                                          |
+|                                             Buffers: shared hit=175324 read=190 written=31                                                                                                                     |
+| Planning:                                                                                                                                                                                                      |
+|   Buffers: shared hit=384                                                                                                                                                                                      |
+| Planning Time: 1.988 ms                                                                                                                                                                                        |
+| Execution Time: 400.240 ms                                                                                                                                                                                     |
++----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+
+RESET
+
+==================================================================
+ E4. Partial index is only usable when the query implies its predicate
+==================================================================
+--- E4a: status = FAILED  -> partial index ix_txn_failed_created_at
++----------------------------------------------------------------------------------+
+|                                    QUERY PLAN                                    |
++----------------------------------------------------------------------------------+
+| Index Scan using ix_txn_failed_created_at on transactions                        |
+|   Index Cond: (created_at >= '2026-09-01 00:00:00+01'::timestamp with time zone) |
++----------------------------------------------------------------------------------+
+
+--- E4b: status = SUCCESS -> partial index cannot be used
++----------------------------------------------------------------------------------+
+|                                    QUERY PLAN                                    |
++----------------------------------------------------------------------------------+
+| Index Scan using ix_txn_created_at on transactions                               |
+|   Index Cond: (created_at >= '2026-09-01 00:00:00+01'::timestamp with time zone) |
+|   Filter: ((status)::text = 'SUCCESS'::text)                                     |
++----------------------------------------------------------------------------------+
+

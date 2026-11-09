@@ -1,0 +1,33 @@
+Timing is on.
+CREATE INDEX
+Time: 1489.699 ms (00:01.490)
+CREATE INDEX
+Time: 444.163 ms
+CREATE INDEX
+Time: 124.299 ms
+ANALYZE
+Time: 166.072 ms
+ANALYZE
+Time: 235.973 ms
+VACUUM
+Time: 165.783 ms
+Timing is off.
+Border style is 2.
+Index sizes (the storage cost of each index)
++----------------------------------+----------------+------------+------------+--------------+
+|            index_name            |   table_name   | index_size | table_size | pct_of_table |
++----------------------------------+----------------+------------+------------+--------------+
+| ix_ledger_account_time           | ledger_entries | 92 MB      | 163 MB     |         56.5 |
+| ledger_entries_pkey              | ledger_entries | 44 MB      | 163 MB     |         26.7 |
+| uq_entry                         | ledger_entries | 79 MB      | 163 MB     |         48.4 |
+| ix_txn_created_at                | transactions   | 21 MB      | 128 MB     |         16.7 |
+| ix_txn_failed_created_at         | transactions   | 544 kB     | 128 MB     |          0.4 |
+| transactions_pkey                | transactions   | 22 MB      | 128 MB     |         17.4 |
+| transactions_reference_key       | transactions   | 64 MB      | 128 MB     |         50.0 |
+| transactions_reverses_txn_id_key | transactions   | 6552 kB    | 128 MB     |          5.0 |
++----------------------------------+----------------+------------+------------+--------------+
+(8 rows)
+
+
+Demonstration: the expression index for Q4a is rejected
+psql:C:/Users/THEODORA/advanced-database-portfolio/portfolio-2-query-optimisation/04_create_indexes.sql:58: ERROR:  functions in index expression must be marked IMMUTABLE

@@ -1,0 +1,46 @@
+Border style is 2.
+==================================================================
+ Before vs after indexes (each query: 1 warm-up + 7 runs, own session)
+  ms       = median execution time; best = fastest of the 7 runs
+  buffers  = 8 KB pages touched (hardware-independent)
+==================================================================
++-----+-------------------------------------------------------+-----------+----------+-------------+------------+---------+----------------+---------------+
+| qid |                         title                         | before_ms | after_ms | before_best | after_best | speedup | buffers_before | buffers_after |
++-----+-------------------------------------------------------+-----------+----------+-------------+------------+---------+----------------+---------------+
+| Q1  | Account statement (latest 20 entries)                 |   110.097 |    0.164 |     101.442 |      0.138 |   671.3 |          20376 |           162 |
+| Q2  | Daily outflow for KYC limit check                     |    99.211 |    0.018 |      93.325 |      0.015 |  5511.7 |          20128 |             8 |
+| Q3  | Look up a transaction by reference                    |     0.008 |    0.008 |       0.007 |      0.007 |     1.0 |              4 |             4 |
+| Q4a | Daily channel report (non-sargable filter)            |   106.108 |  103.330 |     103.890 |    101.094 |     1.0 |          16081 |         16521 |
+| Q4b | Daily channel report (sargable rewrite)               |    96.740 |    0.418 |      95.089 |      0.402 |   231.4 |          16081 |            31 |
+| Q5  | Six-month volume report                               |   273.737 |  184.713 |     268.565 |    178.167 |     1.5 |          16007 |          4973 |
+| Q6  | Failed transactions dashboard (September)             |    89.154 |    0.020 |      86.910 |      0.017 |  4457.7 |          16081 |            33 |
+| Q7  | Top 10 customer accounts by outflow (August)          |   308.257 |  336.053 |     301.511 |    295.385 |     0.9 |          40882 |         26420 |
+| W1  | Write cost: post 5,000 transfers (10,000 ledger rows) |   155.609 |  223.424 |     149.829 |    208.434 |     0.7 |          80312 |        125500 |
++-----+-------------------------------------------------------+-----------+----------+-------------+------------+---------+----------------+---------------+
+
+
+Access paths chosen by the planner
++-----+------------------------------------------------------------------------------------------------------------------------------------------+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+| qid |                                                               before_paths                                                               |                                                                                           after_paths                                                                                            |
++-----+------------------------------------------------------------------------------------------------------------------------------------------+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+| Q1  | Index Scan on accounts using accounts_account_number_key; Index Scan on transactions using transactions_pkey; Seq Scan on ledger_entries | Bitmap Heap Scan on ledger_entries; Bitmap Index Scan using ix_ledger_account_time; Index Scan on accounts using accounts_account_number_key; Index Scan on transactions using transactions_pkey |
+| Q2  | Index Scan on accounts using accounts_account_number_key; Seq Scan on ledger_entries                                                     | Index Only Scan on ledger_entries using ix_ledger_account_time; Index Scan on accounts using accounts_account_number_key                                                                         |
+| Q3  | Index Scan on transactions using transactions_reference_key                                                                              | Index Scan on transactions using transactions_reference_key                                                                                                                                      |
+| Q4a | Seq Scan on transactions                                                                                                                 | Seq Scan on transactions                                                                                                                                                                         |
+| Q4b | Seq Scan on transactions                                                                                                                 | Index Scan on transactions using ix_txn_created_at                                                                                                                                               |
+| Q5  | Seq Scan on transactions                                                                                                                 | Index Scan on transactions using ix_txn_created_at                                                                                                                                               |
+| Q6  | Seq Scan on transactions                                                                                                                 | Index Scan on transactions using ix_txn_failed_created_at                                                                                                                                        |
+| Q7  | Seq Scan on accounts; Seq Scan on customers; Seq Scan on ledger_entries; Seq Scan on transactions                                        | Index Scan on transactions using ix_txn_created_at; Seq Scan on accounts; Seq Scan on customers; Seq Scan on ledger_entries                                                                      |
+| W1  | -                                                                                                                                        | -                                                                                                                                                                                                |
++-----+------------------------------------------------------------------------------------------------------------------------------------------+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+
+
+Storage cost of the new indexes
++--------------------------+----------------+------------+--------------+
+|        index_name        |   table_name   | index_size | pct_of_table |
++--------------------------+----------------+------------+--------------+
+| ix_ledger_account_time   | ledger_entries | 92 MB      |         56.5 |
+| ix_txn_created_at        | transactions   | 22 MB      |         16.5 |
+| ix_txn_failed_created_at | transactions   | 544 kB     |          0.4 |
++--------------------------+----------------+------------+--------------+
+

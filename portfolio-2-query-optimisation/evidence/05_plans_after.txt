@@ -1,0 +1,351 @@
+==================================================================
+ Execution plans, phase = after
+==================================================================
+Border style is 2.
+Output format is aligned.
++-------------------------------------------+
+|                   query                   |
++-------------------------------------------+
+| Q1: Account statement (latest 20 entries) |
++-------------------------------------------+
+
++-------------------------------------------------------------------------------------------+
+|                                            sql                                            |
++-------------------------------------------------------------------------------------------+
+| SELECT le.created_at, t.reference, t.txn_type, le.entry_type, le.amount, le.balance_after+|
+|   FROM accounts a                                                                        +|
+|   JOIN ledger_entries le ON le.account_id = a.account_id                                 +|
+|   JOIN transactions  t  ON t.txn_id     = le.txn_id                                      +|
+|  WHERE a.account_number = '4000040000'                                                   +|
+|  ORDER BY le.created_at DESC                                                             +|
+|  LIMIT 20                                                                                 |
++-------------------------------------------------------------------------------------------+
+
++----------------------------------------------------------------------------------------------------------------------------------------------------------------+
+|                                                                           QUERY PLAN                                                                           |
++----------------------------------------------------------------------------------------------------------------------------------------------------------------+
+| Limit  (cost=185.32..185.37 rows=20 width=60) (actual time=1.055..1.059 rows=20 loops=1)                                                                       |
+|   Buffers: shared hit=90 read=75                                                                                                                               |
+|   ->  Sort  (cost=185.32..185.38 rows=25 width=60) (actual time=1.053..1.055 rows=20 loops=1)                                                                  |
+|         Sort Key: le.created_at DESC                                                                                                                           |
+|         Sort Method: quicksort  Memory: 29kB                                                                                                                   |
+|         Buffers: shared hit=90 read=75                                                                                                                         |
+|         ->  Nested Loop  (cost=5.59..184.74 rows=25 width=60) (actual time=0.175..1.027 rows=31 loops=1)                                                       |
+|               Buffers: shared hit=87 read=75                                                                                                                   |
+|               ->  Nested Loop  (cost=5.16..172.65 rows=25 width=36) (actual time=0.146..0.433 rows=31 loops=1)                                                 |
+|                     Buffers: shared hit=8 read=30                                                                                                              |
+|                     ->  Index Scan using accounts_account_number_key on accounts a  (cost=0.42..8.44 rows=1 width=8) (actual time=0.086..0.086 rows=1 loops=1) |
+|                           Index Cond: (account_number = '4000040000'::bpchar)                                                                                  |
+|                           Buffers: shared hit=1 read=3                                                                                                         |
+|                     ->  Bitmap Heap Scan on ledger_entries le  (cost=4.75..163.81 rows=41 width=44) (actual time=0.055..0.337 rows=31 loops=1)                 |
+|                           Recheck Cond: (a.account_id = account_id)                                                                                            |
+|                           Heap Blocks: exact=31                                                                                                                |
+|                           Buffers: shared hit=7 read=27                                                                                                        |
+|                           ->  Bitmap Index Scan on ix_ledger_account_time  (cost=0.00..4.74 rows=41 width=0) (actual time=0.030..0.030 rows=31 loops=1)        |
+|                                 Index Cond: (account_id = a.account_id)                                                                                        |
+|                                 Buffers: shared hit=1 read=2                                                                                                   |
+|               ->  Index Scan using transactions_pkey on transactions t  (cost=0.42..0.48 rows=1 width=40) (actual time=0.019..0.019 rows=1 loops=31)           |
+|                     Index Cond: (txn_id = le.txn_id)                                                                                                           |
+|                     Buffers: shared hit=79 read=45                                                                                                             |
+| Planning:                                                                                                                                                      |
+|   Buffers: shared hit=479 read=13 dirtied=28                                                                                                                   |
+| Planning Time: 9.024 ms                                                                                                                                        |
+| Execution Time: 1.116 ms                                                                                                                                       |
++----------------------------------------------------------------------------------------------------------------------------------------------------------------+
+
++---------------------------------------+
+|                 query                 |
++---------------------------------------+
+| Q2: Daily outflow for KYC limit check |
++---------------------------------------+
+
++----------------------------------------------------------------------------------------------+
+|                                             sql                                              |
++----------------------------------------------------------------------------------------------+
+| SELECT COALESCE(SUM(le.amount), 0) AS sent_today                                            +|
+|   FROM ledger_entries le                                                                    +|
+|  WHERE le.account_id = (SELECT account_id FROM accounts WHERE account_number = '4000040000')+|
+|    AND le.entry_type = 'DR'                                                                 +|
+|    AND le.created_at >= TIMESTAMPTZ '2026-08-12 00:00+01'                                   +|
+|    AND le.created_at <  TIMESTAMPTZ '2026-08-13 00:00+01'                                    |
++----------------------------------------------------------------------------------------------+
+
++--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+|                                                                                      QUERY PLAN                                                                                      |
++--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+| Aggregate  (cost=12.89..12.90 rows=1 width=32) (actual time=0.038..0.039 rows=1 loops=1)                                                                                             |
+|   Buffers: shared hit=8                                                                                                                                                              |
+|   InitPlan 1 (returns $0)                                                                                                                                                            |
+|     ->  Index Scan using accounts_account_number_key on accounts  (cost=0.42..8.44 rows=1 width=8) (actual time=0.012..0.012 rows=1 loops=1)                                         |
+|           Index Cond: (account_number = '4000040000'::bpchar)                                                                                                                        |
+|           Buffers: shared hit=4                                                                                                                                                      |
+|   ->  Index Only Scan using ix_ledger_account_time on ledger_entries le  (cost=0.43..4.45 rows=1 width=8) (actual time=0.024..0.024 rows=1 loops=1)                                  |
+|         Index Cond: ((account_id = $0) AND (created_at >= '2026-08-12 00:00:00+01'::timestamp with time zone) AND (created_at < '2026-08-13 00:00:00+01'::timestamp with time zone)) |
+|         Filter: (entry_type = 'DR'::bpchar)                                                                                                                                          |
+|         Heap Fetches: 0                                                                                                                                                              |
+|         Buffers: shared hit=8                                                                                                                                                        |
+| Planning:                                                                                                                                                                            |
+|   Buffers: shared hit=27 read=2                                                                                                                                                      |
+| Planning Time: 0.157 ms                                                                                                                                                              |
+| Execution Time: 0.057 ms                                                                                                                                                             |
++--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+
++----------------------------------------+
+|                 query                  |
++----------------------------------------+
+| Q3: Look up a transaction by reference |
++----------------------------------------+
+
++--------------------------------------------------------------+
+|                             sql                              |
++--------------------------------------------------------------+
+| SELECT txn_id, txn_type, status, amount, channel, created_at+|
+|   FROM transactions                                         +|
+|  WHERE reference = 'WDR-20251021-B00500000'                  |
++--------------------------------------------------------------+
+
++------------------------------------------------------------------------------------------------------------------------------------------+
+|                                                                QUERY PLAN                                                                |
++------------------------------------------------------------------------------------------------------------------------------------------+
+| Index Scan using transactions_reference_key on transactions  (cost=0.42..8.44 rows=1 width=45) (actual time=0.049..0.049 rows=1 loops=1) |
+|   Index Cond: ((reference)::text = 'WDR-20251021-B00500000'::text)                                                                       |
+|   Buffers: shared hit=1 read=3                                                                                                           |
+| Planning:                                                                                                                                |
+|   Buffers: shared hit=12 dirtied=2                                                                                                       |
+| Planning Time: 0.072 ms                                                                                                                  |
+| Execution Time: 0.053 ms                                                                                                                 |
++------------------------------------------------------------------------------------------------------------------------------------------+
+
++-------------------------------------------------+
+|                      query                      |
++-------------------------------------------------+
+| Q4a: Daily channel report (non-sargable filter) |
++-------------------------------------------------+
+
++-------------------------------------------------------------------+
+|                                sql                                |
++-------------------------------------------------------------------+
+| SELECT channel, txn_type, count(*) AS txns, SUM(amount) AS volume+|
+|   FROM transactions                                              +|
+|  WHERE created_at::date = DATE '2026-06-15'                      +|
+|  GROUP BY channel, txn_type                                      +|
+|  ORDER BY channel, txn_type                                       |
++-------------------------------------------------------------------+
+
++---------------------------------------------------------------------------------------------------------------------------------------------------+
+|                                                                    QUERY PLAN                                                                     |
++---------------------------------------------------------------------------------------------------------------------------------------------------+
+| Finalize GroupAggregate  (cost=23811.32..23841.57 rows=15 width=54) (actual time=100.754..106.207 rows=7 loops=1)                                 |
+|   Group Key: channel, txn_type                                                                                                                    |
+|   Buffers: shared hit=5355 read=11166                                                                                                             |
+|   ->  Gather Merge  (cost=23811.32..23841.01 rows=30 width=54) (actual time=100.725..106.172 rows=21 loops=1)                                     |
+|         Workers Planned: 2                                                                                                                        |
+|         Workers Launched: 2                                                                                                                       |
+|         Buffers: shared hit=5355 read=11166                                                                                                       |
+|         ->  Partial GroupAggregate  (cost=22811.30..22837.53 rows=15 width=54) (actual time=69.715..69.789 rows=7 loops=3)                        |
+|               Group Key: channel, txn_type                                                                                                        |
+|               Buffers: shared hit=5355 read=11166                                                                                                 |
+|               ->  Sort  (cost=22811.30..22816.51 rows=2083 width=22) (actual time=69.698..69.714 rows=464 loops=3)                                |
+|                     Sort Key: channel, txn_type                                                                                                   |
+|                     Sort Method: quicksort  Memory: 46kB                                                                                          |
+|                     Buffers: shared hit=5355 read=11166                                                                                           |
+|                     Worker 0:  Sort Method: quicksort  Memory: 47kB                                                                               |
+|                     Worker 1:  Sort Method: quicksort  Memory: 49kB                                                                               |
+|                     ->  Parallel Seq Scan on transactions  (cost=0.00..22696.48 rows=2083 width=22) (actual time=57.551..69.466 rows=464 loops=3) |
+|                           Filter: ((created_at)::date = '2026-06-15'::date)                                                                       |
+|                           Rows Removed by Filter: 332841                                                                                          |
+|                           Buffers: shared hit=5281 read=11166                                                                                     |
+| Planning:                                                                                                                                         |
+|   Buffers: shared hit=17                                                                                                                          |
+| Planning Time: 0.073 ms                                                                                                                           |
+| Execution Time: 106.236 ms                                                                                                                        |
++---------------------------------------------------------------------------------------------------------------------------------------------------+
+
++----------------------------------------------+
+|                    query                     |
++----------------------------------------------+
+| Q4b: Daily channel report (sargable rewrite) |
++----------------------------------------------+
+
++-------------------------------------------------------------------+
+|                                sql                                |
++-------------------------------------------------------------------+
+| SELECT channel, txn_type, count(*) AS txns, SUM(amount) AS volume+|
+|   FROM transactions                                              +|
+|  WHERE created_at >= TIMESTAMPTZ '2026-06-15 00:00+01'           +|
+|    AND created_at <  TIMESTAMPTZ '2026-06-16 00:00+01'           +|
+|  GROUP BY channel, txn_type                                      +|
+|  ORDER BY channel, txn_type                                       |
++-------------------------------------------------------------------+
+
++----------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+|                                                                              QUERY PLAN                                                                              |
++----------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+| Sort  (cost=83.44..83.47 rows=15 width=54) (actual time=0.599..0.599 rows=7 loops=1)                                                                                 |
+|   Sort Key: channel, txn_type                                                                                                                                        |
+|   Sort Method: quicksort  Memory: 25kB                                                                                                                               |
+|   Buffers: shared hit=5 read=26                                                                                                                                      |
+|   ->  HashAggregate  (cost=82.95..83.14 rows=15 width=54) (actual time=0.582..0.584 rows=7 loops=1)                                                                  |
+|         Group Key: channel, txn_type                                                                                                                                 |
+|         Batches: 1  Memory Usage: 24kB                                                                                                                               |
+|         Buffers: shared hit=5 read=26                                                                                                                                |
+|         ->  Index Scan using ix_txn_created_at on transactions  (cost=0.42..69.44 rows=1351 width=22) (actual time=0.069..0.312 rows=1393 loops=1)                   |
+|               Index Cond: ((created_at >= '2026-06-15 00:00:00+01'::timestamp with time zone) AND (created_at < '2026-06-16 00:00:00+01'::timestamp with time zone)) |
+|               Buffers: shared hit=5 read=26                                                                                                                          |
+| Planning:                                                                                                                                                            |
+|   Buffers: shared hit=5                                                                                                                                              |
+| Planning Time: 0.127 ms                                                                                                                                              |
+| Execution Time: 0.626 ms                                                                                                                                             |
++----------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+
++-----------------------------+
+|            query            |
++-----------------------------+
+| Q5: Six-month volume report |
++-----------------------------+
+
++------------------------------------------------------------+
+|                            sql                             |
++------------------------------------------------------------+
+| SELECT date_trunc('month', created_at) AS month, txn_type,+|
+|        count(*) AS txns, SUM(amount) AS volume            +|
+|   FROM transactions                                       +|
+|  WHERE created_at >= TIMESTAMPTZ '2026-01-01 00:00+01'    +|
+|    AND created_at <  TIMESTAMPTZ '2026-07-01 00:00+01'    +|
+|  GROUP BY 1, 2                                            +|
+|  ORDER BY 1, 2                                             |
++------------------------------------------------------------+
+
++----------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+|                                                                              QUERY PLAN                                                                              |
++----------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+| GroupAggregate  (cost=42656.13..49816.50 rows=260377 width=57) (actual time=138.698..181.767 rows=18 loops=1)                                                        |
+|   Group Key: (date_trunc('month'::text, created_at)), txn_type                                                                                                       |
+|   Buffers: shared hit=1226 read=3747, temp read=1130 written=1134                                                                                                    |
+|   ->  Sort  (cost=42656.13..43307.08 rows=260377 width=25) (actual time=137.788..155.281 rows=262097 loops=1)                                                        |
+|         Sort Key: (date_trunc('month'::text, created_at)), txn_type                                                                                                  |
+|         Sort Method: external merge  Disk: 9040kB                                                                                                                    |
+|         Buffers: shared hit=1226 read=3747, temp read=1130 written=1134                                                                                              |
+|         ->  Index Scan using ix_txn_created_at on transactions  (cost=0.42..13004.91 rows=260377 width=25) (actual time=0.032..86.555 rows=262097 loops=1)           |
+|               Index Cond: ((created_at >= '2026-01-01 00:00:00+01'::timestamp with time zone) AND (created_at < '2026-07-01 00:00:00+01'::timestamp with time zone)) |
+|               Buffers: shared hit=1226 read=3747                                                                                                                     |
+| Planning Time: 0.062 ms                                                                                                                                              |
+| Execution Time: 207.019 ms                                                                                                                                           |
++----------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+
++-----------------------------------------------+
+|                     query                     |
++-----------------------------------------------+
+| Q6: Failed transactions dashboard (September) |
++-----------------------------------------------+
+
++-------------------------------------------------------------------------+
+|                                   sql                                   |
++-------------------------------------------------------------------------+
+| SELECT reference, txn_type, amount, channel, failure_reason, created_at+|
+|   FROM transactions                                                    +|
+|  WHERE status = 'FAILED'                                               +|
+|    AND created_at >= TIMESTAMPTZ '2026-09-01 00:00+01'                 +|
+|  ORDER BY created_at DESC                                              +|
+|  LIMIT 50                                                               |
++-------------------------------------------------------------------------+
+
++------------------------------------------------------------------------------------------------------------------------------------------------------------+
+|                                                                         QUERY PLAN                                                                         |
++------------------------------------------------------------------------------------------------------------------------------------------------------------+
+| Limit  (cost=0.29..2.72 rows=50 width=72) (actual time=0.041..0.115 rows=50 loops=1)                                                                       |
+|   Buffers: shared hit=30 read=3                                                                                                                            |
+|   ->  Index Scan Backward using ix_txn_failed_created_at on transactions  (cost=0.29..53.45 rows=1095 width=72) (actual time=0.041..0.112 rows=50 loops=1) |
+|         Index Cond: (created_at >= '2026-09-01 00:00:00+01'::timestamp with time zone)                                                                     |
+|         Buffers: shared hit=30 read=3                                                                                                                      |
+| Planning:                                                                                                                                                  |
+|   Buffers: shared hit=3                                                                                                                                    |
+| Planning Time: 0.131 ms                                                                                                                                    |
+| Execution Time: 0.123 ms                                                                                                                                   |
++------------------------------------------------------------------------------------------------------------------------------------------------------------+
+
++--------------------------------------------------+
+|                      query                       |
++--------------------------------------------------+
+| Q7: Top 10 customer accounts by outflow (August) |
++--------------------------------------------------+
+
++---------------------------------------------------------------------------+
+|                                    sql                                    |
++---------------------------------------------------------------------------+
+| SELECT a.account_number, c.first_name || ' ' || c.last_name AS customer, +|
+|        count(*) AS debits, SUM(le.amount) AS total_out                   +|
+|   FROM transactions t                                                    +|
+|   JOIN ledger_entries le ON le.txn_id = t.txn_id AND le.entry_type = 'DR'+|
+|   JOIN accounts  a ON a.account_id  = le.account_id                      +|
+|   JOIN customers c ON c.customer_id = a.customer_id                      +|
+|  WHERE t.created_at >= TIMESTAMPTZ '2026-08-01 00:00+01'                 +|
+|    AND t.created_at <  TIMESTAMPTZ '2026-09-01 00:00+01'                 +|
+|    AND t.status = 'SUCCESS'                                              +|
+|  GROUP BY a.account_number, c.first_name, c.last_name                    +|
+|  ORDER BY total_out DESC                                                 +|
+|  LIMIT 10                                                                 |
++---------------------------------------------------------------------------+
+
++----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+|                                                                                                      QUERY PLAN                                                                                                      |
++----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+| Limit  (cost=48055.40..48055.42 rows=10 width=95) (actual time=294.767..299.293 rows=10 loops=1)                                                                                                                     |
+|   Buffers: shared hit=5459 read=20964                                                                                                                                                                                |
+|   ->  Sort  (cost=48055.40..48160.53 rows=42054 width=95) (actual time=294.765..299.289 rows=10 loops=1)                                                                                                             |
+|         Sort Key: (sum(le.amount)) DESC                                                                                                                                                                              |
+|         Sort Method: top-N heapsort  Memory: 27kB                                                                                                                                                                    |
+|         Buffers: shared hit=5459 read=20964                                                                                                                                                                          |
+|         ->  Finalize GroupAggregate  (cost=41358.22..47146.63 rows=42054 width=95) (actual time=249.968..294.716 rows=29214 loops=1)                                                                                 |
+|               Group Key: a.account_number, c.first_name, c.last_name                                                                                                                                                 |
+|               Buffers: shared hit=5456 read=20964                                                                                                                                                                    |
+|               ->  Gather Merge  (cost=41358.22..45885.02 rows=35044 width=63) (actual time=249.958..276.817 rows=34168 loops=1)                                                                                      |
+|                     Workers Planned: 2                                                                                                                                                                               |
+|                     Workers Launched: 2                                                                                                                                                                              |
+|                     Buffers: shared hit=5456 read=20964                                                                                                                                                              |
+|                     ->  Partial GroupAggregate  (cost=40358.20..40840.05 rows=17522 width=63) (actual time=211.543..218.355 rows=11389 loops=3)                                                                      |
+|                           Group Key: a.account_number, c.first_name, c.last_name                                                                                                                                     |
+|                           Buffers: shared hit=5456 read=20964                                                                                                                                                        |
+|                           ->  Sort  (cost=40358.20..40402.00 rows=17522 width=31) (actual time=211.528..212.691 rows=12347 loops=3)                                                                                  |
+|                                 Sort Key: a.account_number, c.first_name, c.last_name                                                                                                                                |
+|                                 Sort Method: quicksort  Memory: 1151kB                                                                                                                                               |
+|                                 Buffers: shared hit=5456 read=20964                                                                                                                                                  |
+|                                 Worker 0:  Sort Method: quicksort  Memory: 1172kB                                                                                                                                    |
+|                                 Worker 1:  Sort Method: quicksort  Memory: 995kB                                                                                                                                     |
+|                                 ->  Hash Join  (cost=7323.93..39123.17 rows=17522 width=31) (actual time=147.758..174.371 rows=12347 loops=3)                                                                        |
+|                                       Hash Cond: (a.customer_id = c.customer_id)                                                                                                                                     |
+|                                       Buffers: shared hit=5426 read=20964                                                                                                                                            |
+|                                       ->  Parallel Hash Join  (cost=5295.79..37049.04 rows=17522 width=27) (actual time=136.308..157.030 rows=14626 loops=3)                                                         |
+|                                             Hash Cond: (le.account_id = a.account_id)                                                                                                                                |
+|                                             Buffers: shared hit=2687 read=20964                                                                                                                                      |
+|                                             ->  Parallel Hash Join  (cost=2380.29..34087.53 rows=17522 width=16) (actual time=128.212..142.006 rows=14626 loops=3)                                                   |
+|                                                   Hash Cond: (le.txn_id = t.txn_id)                                                                                                                                  |
+|                                                   Buffers: shared hit=1597 read=20130                                                                                                                                |
+|                                                   ->  Parallel Seq Scan on ledger_entries le  (cost=0.00..30675.17 rows=393172 width=24) (actual time=0.588..93.502 rows=325370 loops=3)                             |
+|                                                         Filter: (entry_type = 'DR'::bpchar)                                                                                                                          |
+|                                                         Rows Removed by Filter: 325370                                                                                                                               |
+|                                                         Buffers: shared hit=1426 read=19446                                                                                                                          |
+|                                                   ->  Parallel Hash  (cost=2052.61..2052.61 rows=26214 width=8) (actual time=5.862..5.862 rows=14626 loops=3)                                                        |
+|                                                         Buckets: 65536  Batches: 1  Memory Usage: 2240kB                                                                                                             |
+|                                                         Buffers: shared hit=171 read=684                                                                                                                             |
+|                                                         ->  Parallel Index Scan using ix_txn_created_at on transactions t  (cost=0.42..2052.61 rows=26214 width=8) (actual time=0.073..12.683 rows=43878 loops=1)    |
+|                                                               Index Cond: ((created_at >= '2026-08-01 00:00:00+01'::timestamp with time zone) AND (created_at < '2026-09-01 00:00:00+01'::timestamp with time zone)) |
+|                                                               Filter: ((status)::text = 'SUCCESS'::text)                                                                                                             |
+|                                                               Rows Removed by Filter: 1161                                                                                                                           |
+|                                                               Buffers: shared hit=171 read=684                                                                                                                       |
+|                                             ->  Parallel Hash  (cost=2364.67..2364.67 rows=44067 width=27) (actual time=7.912..7.912 rows=24971 loops=3)                                                             |
+|                                                   Buckets: 131072  Batches: 1  Memory Usage: 5728kB                                                                                                                  |
+|                                                   Buffers: shared hit=1090 read=834                                                                                                                                  |
+|                                                   ->  Parallel Seq Scan on accounts a  (cost=0.00..2364.67 rows=44067 width=27) (actual time=0.046..12.831 rows=74914 loops=1)                                       |
+|                                                         Buffers: shared hit=1090 read=834                                                                                                                            |
+|                                       ->  Hash  (cost=1403.06..1403.06 rows=50006 width=20) (actual time=11.182..11.183 rows=50006 loops=3)                                                                          |
+|                                             Buckets: 65536  Batches: 1  Memory Usage: 3272kB                                                                                                                         |
+|                                             Buffers: shared hit=2709                                                                                                                                                 |
+|                                             ->  Seq Scan on customers c  (cost=0.00..1403.06 rows=50006 width=20) (actual time=0.452..5.741 rows=50006 loops=3)                                                      |
+|                                                   Buffers: shared hit=2709                                                                                                                                           |
+| Planning:                                                                                                                                                                                                            |
+|   Buffers: shared hit=273 read=7 dirtied=22                                                                                                                                                                          |
+| Planning Time: 4.114 ms                                                                                                                                                                                              |
+| Execution Time: 299.809 ms                                                                                                                                                                                           |
++----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+
