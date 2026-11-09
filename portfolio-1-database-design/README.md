@@ -331,11 +331,17 @@ cmd /c "psql -U postgres -d kobotrust -f 04_constraint_tests.sql > evidence\04_c
 Save these to [evidence/](evidence/):
 
 - [x] [`04_constraint_tests_output.txt`](evidence/04_constraint_tests_output.txt): full output of the test script
-- [ ] `p1_er_diagram.png`: screenshot of the rendered ER diagram (on GitHub, or pgAdmin's ERD tool: right-click the database → *ERD For Database*)
-- [ ] `p1_tables_pgadmin.png`: pgAdmin object tree showing the 11 tables, the view and the triggers
-- [ ] `p1_constraint_tests.png`: Part A results table showing 29/29 PASS
-- [ ] `p1_deferred_commit_error.png`: Part B error at COMMIT
-- [ ] `p1_trial_balance.png`: Part D2/D3 output
+- [x] [`p1_er_diagram.png`](evidence/p1_er_diagram.png): the ER diagram above, rendered as an image
+- [x] [`p1_database_objects.png`](evidence/p1_database_objects.png): output of [05_catalog_summary.sql](05_catalog_summary.sql), showing the 11 tables with row counts, 61 constraints, 3 triggers and the view, read from the system catalog
+- [x] [`p1_constraint_tests.png`](evidence/p1_constraint_tests.png): Part A, 29/29 PASS
+- [x] [`p1_deferred_commit_error.png`](evidence/p1_deferred_commit_error.png): Part B, error at COMMIT, then 0 rows (atomic rollback)
+- [x] [`p1_audit_trigger.png`](evidence/p1_audit_trigger.png): Part C, freeze audited, balance-only change not audited
+- [x] [`p1_trial_balance.png`](evidence/p1_trial_balance.png): Part D1–D3, balances, trial balance 0.00, no reconciliation differences
+
+The PNGs were produced from real `psql` output captured on 2026-11-09, rendered to images with headless
+Microsoft Edge. The IDs in Parts B and C (`Transaction 30`, `audit_id 2`) are higher than in a first run
+because PostgreSQL identity sequences are **not** transactional. A rolled-back `INSERT` still uses up its
+number, so gaps in surrogate keys are normal and must never be relied on for meaning.
 
 ## 8. Design Notes for Later Portfolios
 

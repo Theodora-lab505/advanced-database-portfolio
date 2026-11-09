@@ -57,7 +57,7 @@ error appears at COMMIT and the whole transaction is rolled back.
 BEGIN
 INSERT 0 1
 --> INSERT accepted so far. Now COMMIT (expect: ERROR ... is unbalanced):
-psql:04_constraint_tests.sql:175: ERROR:  Transaction 21 is unbalanced: DR=500.00 CR=0
+psql:04_constraint_tests.sql:175: ERROR:  Transaction 30 is unbalanced: DR=500.00 CR=0
 CONTEXT:  PL/pgSQL function trg_check_txn_balanced() line 13 at RAISE
 --> Proof of atomic rollback: the transaction header must NOT exist (expect 0):
 +--------------------------+
@@ -78,7 +78,7 @@ UPDATE 1
 +----------+------------+-----------+--------+------------+------------+------------+
 | audit_id | table_name | record_id | action | old_status | new_status | changed_by |
 +----------+------------+-----------+--------+------------+------------+------------+
-|        1 | accounts   |         6 | UPDATE | ACTIVE     | FROZEN     | postgres   |
+|        2 | accounts   |         6 | UPDATE | ACTIVE     | FROZEN     | postgres   |
 +----------+------------+-----------+--------+------------+------------+------------+
 (1 row)
 

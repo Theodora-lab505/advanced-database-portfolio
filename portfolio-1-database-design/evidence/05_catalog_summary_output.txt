@@ -1,0 +1,55 @@
+Border style is 2.
+Tables and row counts
++------------------+-----------+
+|    table_name    | row_count |
++------------------+-----------+
+| account_products |         4 |
+| accounts         |         9 |
+| audit_log        |         0 |
+| banks            |         6 |
+| beneficiaries    |         3 |
+| customers        |         6 |
+| kyc_tiers        |         3 |
+| ledger_entries   |        22 |
+| staff            |         3 |
+| states           |         8 |
+| transactions     |        12 |
++------------------+-----------+
+(11 rows)
+
+Constraints by table and type (p = primary key, f = foreign key, u = unique, c = check)
++------------------+----+----+------+-------+-------+
+|    table_name    | pk | fk | uniq | check | total |
++------------------+----+----+------+-------+-------+
+| account_products |  1 |  0 |    0 |     2 |     3 |
+| accounts         |  1 |  2 |    1 |     6 |    10 |
+| audit_log        |  1 |  0 |    0 |     1 |     2 |
+| banks            |  1 |  0 |    1 |     0 |     2 |
+| beneficiaries    |  1 |  2 |    0 |     1 |     4 |
+| customers        |  1 |  2 |    3 |     5 |    11 |
+| kyc_tiers        |  1 |  0 |    0 |     3 |     4 |
+| ledger_entries   |  1 |  2 |    1 |     2 |     6 |
+| staff            |  1 |  0 |    1 |     1 |     3 |
+| states           |  1 |  0 |    1 |     0 |     2 |
+| transactions     |  1 |  3 |    2 |     8 |    14 |
++------------------+----+----+------+-------+-------+
+(11 rows)
+
+Triggers
++----------------+-----------------------+--------+------------------+-------------------------------+
+|   table_name   |     trigger_name      | timing |      events      |           deferral            |
++----------------+-----------------------+--------+------------------+-------------------------------+
+| accounts       | audit_account_changes | AFTER  | UPDATE           |                               |
+| ledger_entries | ledger_append_only    | BEFORE | DELETE OR UPDATE |                               |
+| ledger_entries | ledger_must_balance   | AFTER  | INSERT           | DEFERRABLE INITIALLY DEFERRED |
++----------------+-----------------------+--------+------------------+-------------------------------+
+(3 rows)
+
+Views
++-----------------+
+|    view_name    |
++-----------------+
+| v_balance_audit |
++-----------------+
+(1 row)
+
