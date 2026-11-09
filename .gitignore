@@ -1,0 +1,14 @@
+# Editor / OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+
+# Secrets — never commit connection strings or passwords
+.env
+*.env
+
+# Local database data directories (Portfolio 4/5)
+data/db/
+mongo-data/
+pgdata/
