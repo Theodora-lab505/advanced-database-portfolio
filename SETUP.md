@@ -6,7 +6,7 @@
 |---|---|---|
 | Git for Windows | https://git-scm.com/download/win | Accept the defaults |
 | PostgreSQL 16 | https://www.postgresql.org/download/windows/ (EDB installer) | Remember the `postgres` password. The installer includes **pgAdmin 4** and **psql**. |
-| MongoDB 7 + mongosh | Needed only from Portfolio 4 | Installation steps will be added then |
+| MongoDB 9 + mongosh + Database Tools | Needed from Portfolio 4 | `winget install MongoDB.Server MongoDB.Shell MongoDB.DatabaseTools`. The server installs as the Windows service `MongoDB` on `127.0.0.1:27017` |
 
 After installing PostgreSQL, add its `bin` folder to PATH so `psql` works in any terminal
 (PowerShell):

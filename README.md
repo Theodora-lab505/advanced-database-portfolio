@@ -74,7 +74,7 @@ advanced-database-portfolio/
 | Purpose | Tool |
 |---|---|
 | Relational DBMS (Portfolios 1–3) | PostgreSQL 16 |
-| NoSQL (Portfolio 4) | MongoDB 7 (mongosh) |
+| NoSQL (Portfolio 4) | MongoDB 9.0 (mongosh 2.14, Database Tools) |
 | Distributed/cloud (Portfolio 5) | MongoDB replica set / Atlas, PostgreSQL streaming replication |
 | Diagrams | Mermaid (rendered by GitHub) |
 
