@@ -1,0 +1,165 @@
+==================================================================
+ PART A: negative tests (each statement MUST be rejected)
+==================================================================
+CREATE FUNCTION
+SELECT 29
+Output format is aligned.
+Border style is 2.
++----+------------------------------------------------------------------+------------------------------------------------------------------------------------------------------------------------------------+
+| #  |                               rule                               |                                                               result                                                               |
++----+------------------------------------------------------------------+------------------------------------------------------------------------------------------------------------------------------------+
+|  1 | BVN is unique (natural candidate key)                            | PASS [23505] duplicate key value violates unique constraint "customers_bvn_key"                                                    |
+|  2 | BVN must be exactly 11 digits                                    | PASS [23514] new row for relation "customers" violates check constraint "customers_bvn_check"                                      |
+|  3 | Phone must be in +234 international format                       | PASS [23514] new row for relation "customers" violates check constraint "customers_phone_check"                                    |
+|  4 | Email is unique                                                  | PASS [23505] duplicate key value violates unique constraint "customers_email_key"                                                  |
+|  5 | KYC tier must exist in kyc_tiers (FK)                            | PASS [23503] insert or update on table "customers" violates foreign key constraint "customers_kyc_tier_fkey"                       |
+|  6 | State code must exist in states (FK)                             | PASS [23503] insert or update on table "customers" violates foreign key constraint "customers_state_code_fkey"                     |
+|  7 | First name is mandatory                                          | PASS [23502] null value in column "first_name" of relation "customers" violates not-null constraint                                |
+|  8 | Customer with accounts cannot be deleted (ON DELETE RESTRICT)    | PASS [23503] update or delete on table "customers" violates foreign key constraint "accounts_customer_id_fkey" on table "accounts" |
+|  9 | Account number (NUBAN) is unique                                 | PASS [23505] duplicate key value violates unique constraint "accounts_account_number_key"                                          |
+| 10 | Customer product must have an owner (chk_owner_vs_gl)            | PASS [23514] new row for relation "accounts" violates check constraint "chk_owner_vs_gl"                                           |
+| 11 | GL account must NOT have an owner (chk_owner_vs_gl)              | PASS [23514] new row for relation "accounts" violates check constraint "chk_owner_vs_gl"                                           |
+| 12 | Customer account cannot be overdrawn (chk_no_overdraft)          | PASS [23514] new row for relation "accounts" violates check constraint "chk_no_overdraft"                                          |
+| 13 | CLOSED status requires closed_at (chk_closed_status)             | PASS [23514] new row for relation "accounts" violates check constraint "chk_closed_status"                                         |
+| 14 | Product code must exist (FK)                                     | PASS [23503] insert or update on table "accounts" violates foreign key constraint "accounts_product_code_fkey"                     |
+| 15 | Transaction reference is unique (idempotency)                    | PASS [23505] duplicate key value violates unique constraint "transactions_reference_key"                                           |
+| 16 | Amount must be positive                                          | PASS [23514] new row for relation "transactions" violates check constraint "transactions_amount_check"                             |
+| 17 | Channel must be a known channel                                  | PASS [23514] new row for relation "transactions" violates check constraint "transactions_channel_check"                            |
+| 18 | A REVERSAL must name the transaction it reverses                 | PASS [23514] new row for relation "transactions" violates check constraint "chk_reversal_link"                                     |
+| 19 | Only a REVERSAL may point at another transaction                 | PASS [23514] new row for relation "transactions" violates check constraint "chk_reversal_link"                                     |
+| 20 | A transaction can be reversed only once (UNIQUE reverses_txn_id) | PASS [23505] duplicate key value violates unique constraint "transactions_reverses_txn_id_key"                                     |
+| 21 | External bank code and account number go together                | PASS [23514] new row for relation "transactions" violates check constraint "chk_external_pair"                                     |
+| 22 | A FAILED transaction must give a failure reason                  | PASS [23514] new row for relation "transactions" violates check constraint "chk_failure_reason"                                    |
+| 23 | Ledger entry type must be DR or CR                               | PASS [23514] new row for relation "ledger_entries" violates check constraint "ledger_entries_entry_type_check"                     |
+| 24 | Ledger is append-only: UPDATE blocked                            | PASS [P0001] ledger_entries is append-only: UPDATE is not allowed (post a REVERSAL instead)                                        |
+| 25 | Ledger is append-only: DELETE blocked                            | PASS [P0001] ledger_entries is append-only: DELETE is not allowed (post a REVERSAL instead)                                        |
+| 26 | Beneficiary composite key is unique                              | PASS [23505] duplicate key value violates unique constraint "beneficiaries_pkey"                                                   |
+| 27 | Beneficiary bank must exist (FK)                                 | PASS [23503] insert or update on table "beneficiaries" violates foreign key constraint "beneficiaries_bank_code_fkey"              |
+| 28 | Staff role must be a known role                                  | PASS [23514] new row for relation "staff" violates check constraint "staff_role_check"                                             |
+| 29 | KYC tier number must be 1 to 3                                   | PASS [23514] new row for relation "kyc_tiers" violates check constraint "kyc_tiers_kyc_tier_check"                                 |
++----+------------------------------------------------------------------+------------------------------------------------------------------------------------------------------------------------------------+
+(29 rows)
+
++-------------+--------+--------+
+| total_tests | passed | failed |
++-------------+--------+--------+
+|          29 |     29 |      0 |
++-------------+--------+--------+
+(1 row)
+
+
+==================================================================
+ PART B: deferred double-entry rule (checked at COMMIT)
+==================================================================
+Insert a transaction with only a DR leg. The INSERT itself succeeds
+because the balance check is DEFERRABLE INITIALLY DEFERRED; the
+error appears at COMMIT and the whole transaction is rolled back.
+BEGIN
+INSERT 0 1
+--> INSERT accepted so far. Now COMMIT (expect: ERROR ... is unbalanced):
+psql:04_constraint_tests.sql:175: ERROR:  Transaction 21 is unbalanced: DR=500.00 CR=0
+CONTEXT:  PL/pgSQL function trg_check_txn_balanced() line 13 at RAISE
+--> Proof of atomic rollback: the transaction header must NOT exist (expect 0):
++--------------------------+
+| rows_with_test_reference |
++--------------------------+
+|                        0 |
++--------------------------+
+(1 row)
+
+
+==================================================================
+ PART C: audit trigger on sensitive account changes
+==================================================================
+Freeze an account, show the audit row written by the trigger, then
+roll back so the sample data is unchanged.
+BEGIN
+UPDATE 1
++----------+------------+-----------+--------+------------+------------+------------+
+| audit_id | table_name | record_id | action | old_status | new_status | changed_by |
++----------+------------+-----------+--------+------------+------------+------------+
+|        1 | accounts   |         6 | UPDATE | ACTIVE     | FROZEN     | postgres   |
++----------+------------+-----------+--------+------------+------------+------------+
+(1 row)
+
+--> A balance-only change must NOT be audited (the ledger covers it). Rows added (expect 0):
+UPDATE 1
++------------------+
+| audit_rows_added |
++------------------+
+|                0 |
++------------------+
+(1 row)
+
+ROLLBACK
+
+==================================================================
+ PART D: consistency checks on the sample data
+==================================================================
+D1. Account balances (compare with the expected values in 03_seed_sample.sql)
++----------------+----------------+--------------+-------------+
+| account_number |     owner      | product_code |   balance   |
++----------------+----------------+--------------+-------------+
+| 3010000001     | Adaeze Okonkwo | WAL01        |   205000.00 |
+| 3010000002     | Emeka Nwosu    | WAL01        |   350000.00 |
+| 3010000003     | Fatima Bello   | CUR01        |  2425000.00 |
+| 3010000004     | Tunde Adeyemi  | WAL01        |    40000.00 |
+| 3010000005     | Ngozi Eze      | SAV01        |   800000.00 |
+| 3010000006     | Ngozi Eze      | WAL01        |   200000.00 |
+| 3010000007     | Ibrahim Musa   | WAL01        |        0.00 |
+| 9000000001     | (internal GL)  | GL           | -4070000.00 |
+| 9000000002     | (internal GL)  | GL           |    50000.00 |
++----------------+----------------+--------------+-------------+
+(9 rows)
+
+D2. Trial balance: sum of all balances must be 0.00
++---------------+
+| trial_balance |
++---------------+
+|          0.00 |
++---------------+
+(1 row)
+
+D3. Stored balance vs ledger-derived balance (v_balance_audit): expect 0 rows
++------------+----------------+----------------+----------------+------------+
+| account_id | account_number | stored_balance | ledger_balance | difference |
++------------+----------------+----------------+----------------+------------+
++------------+----------------+----------------+----------------+------------+
+(0 rows)
+
+D4. Every posted transaction has DR = CR: expect 0 rows
++-----------+----------+----------+
+| reference | total_dr | total_cr |
++-----------+----------+----------+
++-----------+----------+----------+
+(0 rows)
+
+D5. Ledger legs by transaction status (SUCCESS/REVERSED have 2 legs, FAILED has 0)
++----------+--------------+-------------+
+|  status  | transactions | ledger_legs |
++----------+--------------+-------------+
+| FAILED   |            1 |           0 |
+| REVERSED |            1 |           2 |
+| SUCCESS  |           10 |          20 |
++----------+--------------+-------------+
+(3 rows)
+
+D6. Reversal chain (recursive FK transactions.reverses_txn_id)
++-------------------+-------------------+-----------------+----------+-----------------+
+|     reversal      |     original      | original_status |  amount  |   approved_by   |
++-------------------+-------------------+-----------------+----------+-----------------+
+| REV-20261010-0001 | TRF-20261009-0001 | REVERSED        | 30000.00 | Yusuf Abdullahi |
++-------------------+-------------------+-----------------+----------+-----------------+
+(1 row)
+
+D7. Statement for account 3010000003 (balance_after snapshot from the ledger)
++------------+-------------------+----------+------------+------------+---------------+
+|    date    |     reference     | txn_type | entry_type |   amount   | balance_after |
++------------+-------------------+----------+------------+------------+---------------+
+| 2026-10-02 | DEP-20261002-0001 | DEPOSIT  | CR         | 2500000.00 |    2500000.00 |
+| 2026-10-05 | TRF-20261005-0001 | TRANSFER | DR         |   75000.00 |    2425000.00 |
+| 2026-10-09 | TRF-20261009-0001 | TRANSFER | DR         |   30000.00 |    2395000.00 |
+| 2026-10-10 | REV-20261010-0001 | REVERSAL | CR         |   30000.00 |    2425000.00 |
++------------+-------------------+----------+------------+------------+---------------+
+(4 rows)
+
