@@ -8,8 +8,8 @@
 | **Course** | MIT 8103 Advanced Database Systems (practical portfolio, 40 marks) |
 | **Session** | 2026/2027, First Semester |
 | **Case study** | KoboTrust Digital: a simulated Nigerian fintech / digital bank |
-| **Repository** | https://github.com/Theodora-lab505/advanced-database-portfolio (private; the assessor is added as a collaborator) |
-| **Summary document** | `Ngozi-Ibeh_Theodora_301927459_Documentation` (submitted on the LMS) |
+| **Repository** | https://github.com/Theodora-lab505/advanced-database-portfolio |
+| **Summary document** | `Ngozi-Ibeh_Theodora_301927459_Documentation`  |
 
 ---
 
