@@ -66,7 +66,7 @@ advanced-database-portfolio/
 | 1 | Database Design and Modelling | 7 | Implemented and tested (29/29 constraint tests pass) |
 | 2 | Query Processing and Optimisation | 7 | Implemented and measured (1M transactions; up to 5,512× faster, 44% write cost) |
 | 3 | Transactions and Concurrency | 7 | Implemented and tested (two-session demos + 8-client stress test, 0 anomalies with `transfer_funds()`) |
-| 4 | NoSQL and Advanced Data Models | 7 | Not started |
+| 4 | NoSQL and Advanced Data Models | 7 | Implemented and tested (1M-transaction migration to MongoDB; document, key-value, graph; column-family design) |
 | 5 | Distributed and Cloud Database Exercise | 6 | Not started |
 
 ## 3. Technology
