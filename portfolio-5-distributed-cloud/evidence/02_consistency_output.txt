@@ -1,0 +1,48 @@
+
+========================================================================
+ C1. Asynchronous replication, seen from each member
+========================================================================
+  [27018 primary]   insert marker-1794304689353, w:"majority" acknowledged after 19 ms
+  [27019 secondary] read => FOUND (replicated)
+  [27020 delayed]   read => NOT FOUND: a stale read from a lagging copy
+  [27020 delayed]   the document appeared after 30.5 s (secondaryDelaySecs = 30)
+
+========================================================================
+ C2. Write concern: how many members must confirm a write?
+     w:3 needs the delayed member too, so it cannot be confirmed in time.
+========================================================================
++-------------------------+------+------------------------------------------------------------------+-----------------------+
+| write_concern           | ms   | result                                                           | on_primary_afterwards |
++-------------------------+------+------------------------------------------------------------------+-----------------------+
+| {"w":1}                 |   13 | acknowledged                                                     | true                  |
+| {"w":"majority"}        |   11 | acknowledged                                                     | true                  |
+| {"w":2}                 |    9 | acknowledged                                                     | true                  |
+| {"w":3,"wtimeout":5000} | 5059 | WriteConcernTimeout (code 64): waiting for replication timed out | true                  |
++-------------------------+------+------------------------------------------------------------------+-----------------------+
+(4 rows)
+  The w:3 write was APPLIED on the primary but not CONFIRMED by 3 members within
+  wtimeout: a write-concern error means "unknown durability", not "rolled back".
+
+========================================================================
+ C3. Causal consistency ("read your own writes") from secondaries
+     A client writes on the primary, then reads from a secondary. The second
+     session is given the first session's cluster time, so a read must
+     reflect the write or WAIT; it may never return older data.
+========================================================================
+  [27018 primary] wrote v = v-1794304724960 (operationTime 7706480108638306305)
+  [27020 delayed] plain read, no session        => document missing  (stale)
+  [27019 secondary] causal read, majority => v = v-1794304724960 after 6 ms (sees the write)
+  [27020 delayed]   causal read, majority => MaxTimeMSExpired after 5034 ms: it WAITED for the
+                                                   write instead of returning stale data
+
+========================================================================
+ C4. Read preference: which member answers?
+========================================================================
++-----------------+-----------------+------------------------------+
+| read_preference | answered_by     | note                         |
++-----------------+-----------------+------------------------------+
+| primary         | 127.0.0.1:27018 |                              |
+| secondary       | 127.0.0.1:27019 | hidden 27020 is never chosen |
+| nearest         | 127.0.0.1:27019 |                              |
++-----------------+-----------------+------------------------------+
+(3 rows)

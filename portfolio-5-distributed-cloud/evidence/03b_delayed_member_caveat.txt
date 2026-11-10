@@ -1,0 +1,5 @@
+11:01:24.305 27020 delayed by 30 s again. Shutting down the NORMAL secondary 27019.
+         w:'majority' (2 of 3) can now only be satisfied by 27018 + the delayed 27020.
+  insert with {"w":1} acknowledged after 0.0 s
+  insert with {"w":"majority"} acknowledged after 29.9 s
+11:08:13.039 restarting 27019

@@ -1,0 +1,26 @@
+10:56:40.857 starting mongod 27019 and 27020 with EMPTY data directories
+10:56:47.248 rs.add 27019 (normal secondary) and 27020 (priority 0, hidden, secondaryDelaySecs 30)
+10:57:28.324 27019 reached SECONDARY after initial sync of the whole kobotrust database: 40.1 s
+10:57:28.968 27020 reached SECONDARY: 0.6 s after 27019
+
+========================================================================
+ Replica set after adding two members
+========================================================================
++-----------------+-----------+--------+----------+-------+--------+---------+-------+-----------------+
+| member          | state     | health | priority | votes | hidden | delay_s | lag_s | sync_source     |
++-----------------+-----------+--------+----------+-------+--------+---------+-------+-----------------+
+| 127.0.0.1:27018 | PRIMARY   |      1 |        1 |     1 | false  | 0       |     0 | -               |
+| 127.0.0.1:27019 | SECONDARY |      1 |        1 |     1 | false  | 0       |     0 | 127.0.0.1:27018 |
+| 127.0.0.1:27020 | SECONDARY |      1 |        0 |     1 | true   | 30      |    21 | 127.0.0.1:27018 |
++-----------------+-----------+--------+----------+-------+--------+---------+-------+-----------------+
+(3 rows)
+set kobotrust-rs, term 8; votes needed to elect: 2 of 3; members needed for w:"majority": 2
+electionTimeoutMillis 10000, heartbeatIntervalMillis 2000
+oplog: 14287.988037109375 MB allocated, 2089.2 MB used, window 14.05 h (Mon Nov 09 2026 20:54:52 GMT+0100 (West Africa Time) .. Tue Nov 10 2026 10:57:51 GMT+0100 (West Africa Time))
+Last election won by the current primary:
++-----------------+--------------------------+------+--------------+----------+--------------------------+---------------------------+
+| reason          | election_date            | term | votes_needed | priority | new_term_start           | majority_writes_available |
++-----------------+--------------------------+------+--------------+----------+--------------------------+---------------------------+
+| electionTimeout | 2026-11-10T09:01:40.054Z | 8    |            2 |        2 | 2026-11-10T09:01:40.063Z | 2026-11-10T09:01:40.163Z  |
++-----------------+--------------------------+------+--------------+----------+--------------------------+---------------------------+
+(1 row)

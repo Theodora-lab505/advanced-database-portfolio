@@ -1,0 +1,5 @@
+﻿Run date      : 2026-11-10 11:09
+MongoDB       : 9.0.4, replica set kobotrust-rs on 127.0.0.1:27018-27020 (user processes)
+PostgreSQL    : 16.15, primary = Windows service :5432, standby = user process :5433
+CPU / RAM     : Intel(R) Core(TM) Ultra 7 155U / 15.5 GB
+Total runtime : 803 s

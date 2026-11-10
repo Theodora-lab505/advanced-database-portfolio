@@ -1,0 +1,53 @@
+10:58:56.913 27020 delay set to 0 for this test (still priority 0 + hidden, so it can vote but never become primary)
+10:58:56.961 writer started (60 s of transfers through the replica set URI)
+10:59:14.558 KILLED mongod pid 4768 on port 27018 (the primary): simulated crash, no clean shutdown
+10:59:26.031 27019 became PRIMARY 11.5 s after the kill (polled from outside)
+10:59:59.404 writer finished
+
+========================================================================
+ After the crash of 27018
+========================================================================
++-----------------+-------------------------+--------+----------+-------+--------+---------+-------+-----------------+
+| member          | state                   | health | priority | votes | hidden | delay_s | lag_s | sync_source     |
++-----------------+-------------------------+--------+----------+-------+--------+---------+-------+-----------------+
+| 127.0.0.1:27018 | (not reachable/healthy) |      0 |        1 |     1 | false  | 0       | -     | -               |
+| 127.0.0.1:27019 | PRIMARY                 |      1 |        1 |     1 | false  | 0       |     0 | -               |
+| 127.0.0.1:27020 | SECONDARY               |      1 |        0 |     1 | true   | 0       |     0 | 127.0.0.1:27019 |
++-----------------+-------------------------+--------+----------+-------+--------+---------+-------+-----------------+
+(3 rows)
+set kobotrust-rs, term 9; votes needed to elect: 2 of 3; members needed for w:"majority": 2
+electionTimeoutMillis 10000, heartbeatIntervalMillis 2000
+oplog: 14213.924560546875 MB allocated, 0.6 MB used, window 0.05 h (Tue Nov 10 2026 10:56:47 GMT+0100 (West Africa Time) .. Tue Nov 10 2026 10:59:58 GMT+0100 (West Africa Time))
+Last election won by the current primary:
++-----------------+--------------------------+------+--------------+----------+--------------------------+---------------------------+
+| reason          | election_date            | term | votes_needed | priority | new_term_start           | majority_writes_available |
++-----------------+--------------------------+------+--------------+----------+--------------------------+---------------------------+
+| electionTimeout | 2026-11-10T09:59:24.569Z | 9    |            2 |        1 | 2026-11-10T09:59:30.685Z | 2026-11-10T09:59:30.744Z  |
++-----------------+--------------------------+------+--------------+----------+--------------------------+---------------------------+
+(1 row)
+11:00:01.532 restarting 27018 (WiredTiger recovers from its journal, then it rejoins)
+11:00:05.361 27018 rejoined as SECONDARY after 0.8 s
+
+========================================================================
+ After 27018 rejoined
+========================================================================
++-----------------+-----------+--------+----------+-------+--------+---------+-------+-----------------+
+| member          | state     | health | priority | votes | hidden | delay_s | lag_s | sync_source     |
++-----------------+-----------+--------+----------+-------+--------+---------+-------+-----------------+
+| 127.0.0.1:27018 | SECONDARY |      1 |        1 |     1 | false  | 0       |     0 | 127.0.0.1:27019 |
+| 127.0.0.1:27019 | PRIMARY   |      1 |        1 |     1 | false  | 0       |     0 | -               |
+| 127.0.0.1:27020 | SECONDARY |      1 |        0 |     1 | true   | 0       |     0 | 127.0.0.1:27019 |
++-----------------+-----------+--------+----------+-------+--------+---------+-------+-----------------+
+(3 rows)
+set kobotrust-rs, term 9; votes needed to elect: 2 of 3; members needed for w:"majority": 2
+electionTimeoutMillis 10000, heartbeatIntervalMillis 2000
+oplog: 14213.924560546875 MB allocated, 0.6 MB used, window 0.05 h (Tue Nov 10 2026 10:56:47 GMT+0100 (West Africa Time) .. Tue Nov 10 2026 10:59:58 GMT+0100 (West Africa Time))
+Last election won by the current primary:
++-----------------+--------------------------+------+--------------+----------+--------------------------+---------------------------+
+| reason          | election_date            | term | votes_needed | priority | new_term_start           | majority_writes_available |
++-----------------+--------------------------+------+--------------+----------+--------------------------+---------------------------+
+| electionTimeout | 2026-11-10T09:59:24.569Z | 9    |            2 |        1 | 2026-11-10T09:59:30.685Z | 2026-11-10T09:59:30.744Z  |
++-----------------+--------------------------+------+--------------+----------+--------------------------+---------------------------+
+(1 row)
+11:00:07.051 raising 27018 to priority 2: it should take the primary role back once caught up
+11:00:18.271 27018 is PRIMARY again after 10.4 s (priority takeover)

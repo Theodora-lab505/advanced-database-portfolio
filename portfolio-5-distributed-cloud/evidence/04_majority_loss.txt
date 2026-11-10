@@ -1,0 +1,16 @@
+11:08:16.864 shutting down 27019 and 27020: only 27018 (1 of 3 voting members) is left
+11:08:57.303 27018 stepped down from PRIMARY to SECONDARY by itself after 6.5 s
+
+========================================================================
+ A1. 27019 and 27020 are down: 1 of 3 members (no majority) is left
+========================================================================
+  27018 now: isWritablePrimary=false, secondary=true, known primary=(none)
+  A primary that cannot see a majority steps down by itself, so that two halves
+  of a split network can never both accept writes (no split brain).
+  write on 27018 directly                => NotWritablePrimary: not primary
+  application write (replica set URI)    => no primary to send it to; failed after 5024 ms:
+                                             MongoServerSelectionError: connect ECONNREFUSED 127.0.0.1:27019
+  read with readPreference secondaryPreferred => Fatima's balance 2412658.00 (34 ms): reads stay AVAILABLE, writes do not
+  => in CAP terms the replica set chooses Consistency over Availability for writes during a partition.
+11:09:03.809 restarting 27019 and 27020
+11:09:09.802 majority restored: 27018 PRIMARY again after 1 s

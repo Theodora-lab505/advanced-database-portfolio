@@ -1,0 +1,166 @@
+
+========================================================================
+ P1. Build the standby with pg_basebackup -R (a full physical copy of the cluster)
+========================================================================
+11:10:51.990 pg_basebackup copied 728 MB in 13.5 s (exit 0)
+    standby.signal present: True  (tells the copy to start as a standby)
+    primary_conninfo = 'user=postgres passfile=''C:\\\\Users\\\\THEODORA\\\\AppData\\\\Roaming/postgresql/pgpass.conf'' channel_binding=prefer host=localhost port=5432 application_name=kobotrust_standby sslmode=prefer sslcompression=0 sslcertmode=allow sslsni=1 ssl_min_protocol_version=TLSv1.2 gssencmode=disable krbsrvname=postgres gssdelegation=0 target_session_attrs=any load_balance_hosts=disable'
+
+========================================================================
+ P2. Start the standby on port 5433; it connects to the primary and streams WAL
+========================================================================
+11:10:53.327 pg_ctl start exit code 0
+    The STANDBY (port 5433)
+    +-------------+--------------+--------------+----------------------------+------+
+    | in_recovery | received_lsn | replayed_lsn | since_last_replayed_commit | port |
+    +-------------+--------------+--------------+----------------------------+------+
+    | t           | 0/C3001F08   | 0/C3001F08   |                            | 5433 |
+    +-------------+--------------+--------------+----------------------------+------+
+    
+    +-----------+-------------+-------------+-------------+-------------+
+    |  status   | sender_host | sender_port | written_lsn | flushed_lsn |
+    +-----------+-------------+-------------+-------------+-------------+
+    | streaming | localhost   |        5432 | 0/C3001F08  | 0/C3001F08  |
+    +-----------+-------------+-------------+-------------+-------------+
+    
+    pg_stat_replication on the PRIMARY (port 5432): one row per connected standby
+    +-------------------+-------------+-----------+------------+------------+------------+------------------+----------------+-----------------+-----------------+
+    | application_name  | client_addr |   state   | sync_state |  sent_lsn  | replay_lsn | replay_lag_bytes |   write_lag    |    flush_lag    |   replay_lag    |
+    +-------------------+-------------+-----------+------------+------------+------------+------------------+----------------+-----------------+-----------------+
+    | kobotrust_standby | ::1         | streaming | async      | 0/C3001F08 | 0/C3001F08 |                0 | 00:00:00.14476 | 00:00:00.144762 | 00:00:00.147738 |
+    +-------------------+-------------+-----------+------------+------------+------------+------------------+----------------+-----------------+-----------------+
+    
+
+========================================================================
+ P3. A transfer committed on the primary appears on the standby
+========================================================================
+[5432/kobotrust] SELECT status, detail FROM transfer_funds('3010000003', '3010000001', 12345, 'WEB', 'P5 replication test', 'TRF-P5-REPL-111056');
+    +---------+-----------------------------------------------+
+    | status  |                    detail                     |
+    +---------+-----------------------------------------------+
+    | SUCCESS | from balance 2338585.00, to balance 291415.00 |
+    +---------+-----------------------------------------------+
+    
+[5432/kobotrust] SELECT t.reference, t.status, a.account_number, a.balance FROM transactions t, accounts a WHERE t.reference = 'TRF-P5-REPL-111056' AND a.account_number IN ('3010000003', '3010000001') ORDER BY a.account_number;
+    +--------------------+---------+----------------+------------+
+    |     reference      | status  | account_number |  balance   |
+    +--------------------+---------+----------------+------------+
+    | TRF-P5-REPL-111056 | SUCCESS | 3010000001     |  291415.00 |
+    | TRF-P5-REPL-111056 | SUCCESS | 3010000003     | 2338585.00 |
+    +--------------------+---------+----------------+------------+
+    
+[5433/kobotrust] SELECT t.reference, t.status, a.account_number, a.balance FROM transactions t, accounts a WHERE t.reference = 'TRF-P5-REPL-111056' AND a.account_number IN ('3010000003', '3010000001') ORDER BY a.account_number;
+    +--------------------+---------+----------------+------------+
+    |     reference      | status  | account_number |  balance   |
+    +--------------------+---------+----------------+------------+
+    | TRF-P5-REPL-111056 | SUCCESS | 3010000001     |  291415.00 |
+    | TRF-P5-REPL-111056 | SUCCESS | 3010000003     | 2338585.00 |
+    +--------------------+---------+----------------+------------+
+    
+[5432/postgres] SELECT application_name, state, sync_state, replay_lag FROM pg_stat_replication;
+    +-------------------+-----------+------------+-----------------+
+    | application_name  |   state   | sync_state |   replay_lag    |
+    +-------------------+-----------+------------+-----------------+
+    | kobotrust_standby | streaming | async      | 00:00:00.004982 |
+    +-------------------+-----------+------------+-----------------+
+    
+
+========================================================================
+ P4. The standby is read-only (hot standby)
+========================================================================
+[5433/kobotrust] UPDATE accounts SET balance = balance + 1 WHERE account_number = '3010000001';
+    ERROR:  cannot execute UPDATE in a read-only transaction
+[5433/kobotrust] SELECT status FROM transfer_funds('3010000003', '3010000001', 1, 'WEB');
+    ERROR:  cannot execute nextval() in a read-only transaction
+    CONTEXT:  PL/pgSQL function transfer_funds(text,text,numeric,text,text,text) line 3 during statement block local variable initialization
+[5433/kobotrust] SELECT count(*) AS accounts, sum(balance) AS trial_balance FROM accounts;
+    +----------+---------------+
+    | accounts | trial_balance |
+    +----------+---------------+
+    |        9 |          0.00 |
+    +----------+---------------+
+    
+
+========================================================================
+ P5. Commit latency: asynchronous vs synchronous replication
+     3,000 single-row INSERT transactions per mode, 1 client (pgbench)
+========================================================================
+[5432/postgres] ALTER SYSTEM SET synchronous_standby_names = 'kobotrust_standby';
+[5432/postgres] SELECT pg_reload_conf();
+    +----------------+
+    | pg_reload_conf |
+    +----------------+
+    | t              |
+    +----------------+
+    
+[5432/postgres] SELECT application_name, state, sync_state FROM pg_stat_replication;
+    +-------------------+-----------+------------+
+    | application_name  |   state   | sync_state |
+    +-------------------+-----------+------------+
+    | kobotrust_standby | streaming | sync       |
+    +-------------------+-----------+------------+
+    
+11:11:06.781 synchronous_standby_names reset on the primary (back to asynchronous)
+    
+    mode                                                                     latency_ms commits_per_s
+    ----                                                                     ---------- -------------
+    async (default): commit returns after the local WAL flush                     0.286          3494
+    sync, synchronous_commit=on: waits for the standby to FLUSH the WAL           0.509          1963
+    sync, synchronous_commit=remote_apply: waits for the standby to APPLY it      0.521          1919
+    sync server, synchronous_commit=local: this transaction opts out              0.238          4196
+
+========================================================================
+ P6. Failover: promote the standby to a primary
+========================================================================
+11:11:07.807 pg_ctl promote finished in 0.4 s
+[5433/postgres] SELECT pg_is_in_recovery() AS in_recovery, ('x' || substr(pg_walfile_name(pg_current_wal_lsn()), 1, 8))::bit(32)::int AS timeline;
+    +-------------+----------+
+    | in_recovery | timeline |
+    +-------------+----------+
+    | f           |        2 |
+    +-------------+----------+
+    
+[5433/kobotrust] SELECT status, detail FROM transfer_funds('3010000003', '3010000001', 500, 'WEB', 'written on the promoted standby');
+    +---------+-----------------------------------------------+
+    | status  |                    detail                     |
+    +---------+-----------------------------------------------+
+    | SUCCESS | from balance 2338085.00, to balance 291915.00 |
+    +---------+-----------------------------------------------+
+    
+[5432/postgres] SELECT count(*) AS standbys_still_streaming FROM pg_stat_replication;
+    +--------------------------+
+    | standbys_still_streaming |
+    +--------------------------+
+    |                        0 |
+    +--------------------------+
+    
+
+    SPLIT BRAIN: both servers now accept writes and their data has diverged:
+[5432/kobotrust] SELECT 'port 5432' AS server, account_number, balance FROM accounts WHERE account_number = '3010000003';
+    +-----------+----------------+------------+
+    |  server   | account_number |  balance   |
+    +-----------+----------------+------------+
+    | port 5432 | 3010000003     | 2338585.00 |
+    +-----------+----------------+------------+
+    
+[5433/kobotrust] SELECT 'port 5433' AS server, account_number, balance FROM accounts WHERE account_number = '3010000003';
+    +-----------+----------------+------------+
+    |  server   | account_number |  balance   |
+    +-----------+----------------+------------+
+    | port 5433 | 3010000003     | 2338085.00 |
+    +-----------+----------------+------------+
+    
+    In production the old primary must be FENCED (stopped / cut off) before a standby is
+    promoted. Tools such as Patroni (with etcd) or a managed service do this automatically.
+
+========================================================================
+ P7. Clean-up
+========================================================================
+11:11:10.463 standby stopped and its data directory deleted; primary unchanged apart from the P3 test transfer
+[5432/postgres] SHOW synchronous_standby_names;
+    +---------------------------+
+    | synchronous_standby_names |
+    +---------------------------+
+    |                           |
+    +---------------------------+
+    
