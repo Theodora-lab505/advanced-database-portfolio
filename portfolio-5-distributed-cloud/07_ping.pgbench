@@ -1,0 +1,3 @@
+-- One tiny committed transaction: used to measure commit latency with
+-- asynchronous vs synchronous replication.
+INSERT INTO p5_ping DEFAULT VALUES;
