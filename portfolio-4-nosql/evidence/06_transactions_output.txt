@@ -1,0 +1,174 @@
+
+========================================================================
+ T0. Multi-document transactions need a replica set
+     The Windows service on port 27017 is a standalone mongod:
+========================================================================
+  port 27017: setName=(none: standalone), isWritablePrimary=true
+  startTransaction + insert on port 27017 => REJECTED (MongoServerError): This MongoDB deployment does not support retryable writes. Please add retryWrites=false to your connection string.
+  (the driver rewrites the server's error 20 "Transaction numbers are only allowed on a
+   replica set member or mongos"; the cause is the same: no replica set, no transactions)
+  port 27018 (replica set "kobotrust-rs", primary=true) is used for everything below.
+
+========================================================================
+ T1. A successful transfer: Fatima -> Adaeze 10,000
+========================================================================
++------------+----------------+------------+--------+
+| account    | owner          | balance    | status |
++------------+----------------+------------+--------+
+| 3010000003 | Fatima Bello   | 2425000.00 | ACTIVE |
+| 3010000001 | Adaeze Okonkwo |  205000.00 | ACTIVE |
++------------+----------------+------------+--------+
+(2 rows)
++---------+-----------------+--------------+------------+----------+
+| status  | reference       | from_balance | to_balance | attempts |
++---------+-----------------+--------------+------------+----------+
+| SUCCESS | TRF-M-T1-COMMIT |   2415000.00 |  215000.00 |        1 |
++---------+-----------------+--------------+------------+----------+
+(1 row)
++------------+----------------+------------+--------+
+| account    | owner          | balance    | status |
++------------+----------------+------------+--------+
+| 3010000003 | Fatima Bello   | 2415000.00 | ACTIVE |
+| 3010000001 | Adaeze Okonkwo |  215000.00 | ACTIVE |
++------------+----------------+------------+--------+
+(2 rows)
+The transaction document (double-entry legs embedded):
+{
+  "_id": "TRF-M-T1-COMMIT",
+  "type": "TRANSFER",
+  "status": "SUCCESS",
+  "amount": {
+    "$numberDecimal": "10000.00"
+  },
+  "channel": "MOBILE",
+  "narration": "Invoice 17",
+  "from_account": "3010000003",
+  "to_account": "3010000001",
+  "created_at": {
+    "$date": "2026-11-10T08:31:59.097Z"
+  },
+  "completed_at": {
+    "$date": "2026-11-10T08:31:59.097Z"
+  },
+  "legs": [
+    {
+      "account_number": "3010000003",
+      "customer_id": 3,
+      "entry": "DR",
+      "amount": {
+        "$numberDecimal": "10000.00"
+      },
+      "balance_after": {
+        "$numberDecimal": "2415000.00"
+      }
+    },
+    {
+      "account_number": "3010000001",
+      "customer_id": 1,
+      "entry": "CR",
+      "amount": {
+        "$numberDecimal": "10000.00"
+      },
+      "balance_after": {
+        "$numberDecimal": "215000.00"
+      }
+    }
+  ]
+}
+
+========================================================================
+ T2. Business failures abort the transaction and are recorded as FAILED
+     Tunde: KYC Tier 1 (daily limit 50,000), balance 40,000. Ibrahim: balance 0.
+========================================================================
++------------------+---------+----------------------+----------+
+| reference        | status  | reason               | attempts |
++------------------+---------+----------------------+----------+
+| TRF-M-T2-RENT1   | SUCCESS | -                    |        1 |
+| TRF-M-T2-RENT2   | FAILED  | DAILY_LIMIT_EXCEEDED |        1 |
+| TRF-M-T2-NOFUNDS | FAILED  | INSUFFICIENT_FUNDS   |        1 |
+| TRF-M-T2-UNKNOWN | FAILED  | UNKNOWN_ACCOUNT      |        1 |
++------------------+---------+----------------------+----------+
+(4 rows)
+Stored documents (FAILED ones keep from/to, with no ledger legs):
++------------------+---------+----------------------+------------+------------+------+
+| _id              | status  | failure_reason       | from       | to         | legs |
++------------------+---------+----------------------+------------+------------+------+
+| TRF-M-T2-NOFUNDS | FAILED  | INSUFFICIENT_FUNDS   | 3010000007 | 3010000001 |    0 |
+| TRF-M-T2-RENT1   | SUCCESS | -                    | 3010000004 | 3010000001 |    2 |
+| TRF-M-T2-RENT2   | FAILED  | DAILY_LIMIT_EXCEEDED | 3010000004 | 3010000001 |    0 |
+| TRF-M-T2-UNKNOWN | FAILED  | UNKNOWN_ACCOUNT      | 3010000003 | 3019999999 |    0 |
++------------------+---------+----------------------+------------+------------+------+
+(4 rows)
+KYC counters (key-value). Ibrahim's failed attempt incremented his counter inside the
+transaction, then the abort rolled the increment AND the upsert back, so he has no document:
++--------------+----------+--------------------------+
+| _id          | sent     | expires_at               |
++--------------+----------+--------------------------+
+| 3:2026-11-10 | 10000.00 | 2026-11-12T08:31:59.071Z |
+| 4:2026-11-10 | 30000.00 | 2026-11-12T08:31:59.139Z |
++--------------+----------+--------------------------+
+(2 rows)
++------------+---------------+----------+--------+
+| account    | owner         | balance  | status |
++------------+---------------+----------+--------+
+| 3010000004 | Tunde Adeyemi | 10000.00 | ACTIVE |
+| 3010000007 | Ibrahim Musa  |     0.00 | ACTIVE |
++------------+---------------+----------+--------+
+(2 rows)
+
+========================================================================
+ T3. Idempotency: the app retries TRF-M-T2-RENT1 after a timeout
+========================================================================
++-----------+----------------+-----------------+----------+
+| status    | reference      | original_status | attempts |
++-----------+----------------+-----------------+----------+
+| DUPLICATE | TRF-M-T2-RENT1 | SUCCESS         |        0 |
++-----------+----------------+-----------------+----------+
+(1 row)
++------------+---------------+----------+--------+
+| account    | owner         | balance  | status |
++------------+---------------+----------+--------+
+| 3010000004 | Tunde Adeyemi | 10000.00 | ACTIVE |
++------------+---------------+----------+--------+
+(1 row)
+
+========================================================================
+ T4. Explicit abort, and isolation of uncommitted changes
+========================================================================
+  inside the transaction : Fatima's balance = 1415000.00
+  another client (outside): Fatima's balance = 2415000.00   <- no dirty read
+  after abortTransaction(): 2415000.00
+
+========================================================================
+ T5. Concurrent transactions on the same document: WriteConflict
+     PostgreSQL made the second writer WAIT for the row lock (Portfolio 3).
+     MongoDB fails the second writer IMMEDIATELY and labels the error so the
+     client knows to retry the whole transaction.
+========================================================================
+  [A] debited Emeka 100 (not yet committed)
+  [B] debit Emeka 200 => WriteConflict (code 112) after 4 ms
+      errorLabels: ["TransientTransactionError"]
+  [A] commit => OK
+  [B] retries the whole transaction from the start (withTransaction does this automatically):
+  [B] retry committed. Emeka: 350,000 - 100 - 200 = 349700.00
+
+========================================================================
+ T6. The validators reject invalid documents (error 121)
+========================================================================
+  unbalanced transaction (DR 500, CR 400)
+      => code 121: Document failed validation
+         failed: $expr expression did not match
+  FAILED transaction without failure_reason
+      => code 121: Document failed validation
+         failed: $expr expression did not match
+  amount stored as a binary double (500.1)
+      => code 121: Document failed validation
+         failed: $jsonSchema amount bsonType: type did not match
+  set an account balance to -1 (overdraft)
+      => code 121: Plan executor error during update :: caused by :: Document failed validation
+         failed: $expr expression did not match
+  customer with a non-+234 phone number
+      => code 121: Document failed validation
+         failed: $jsonSchema contact.phone pattern: regular expression did not match
+  duplicate account number in another customer
+      => code 11000: E11000 duplicate key error collection: kobotrust.customers index: ux_account_number dup key: { accounts.account_number: "3010000001" }

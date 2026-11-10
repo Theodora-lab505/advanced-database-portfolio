@@ -1,0 +1,282 @@
+
+========================================================================
+ customers: Ngozi Eze (_id 5), two accounts embedded
+========================================================================
+{
+  "_id": 5,
+  "bvn": "22200000005",
+  "name": {
+    "first": "Ngozi",
+    "last": "Eze"
+  },
+  "contact": {
+    "email": "ngozi.eze@mail.example",
+    "phone": "+2348030000005"
+  },
+  "date_of_birth": {
+    "$date": "1985-05-30T00:00:00Z"
+  },
+  "kyc_tier": 3,
+  "address": {
+    "line": "22 Aba Road",
+    "city": "Port Harcourt",
+    "state": {
+      "code": "RI",
+      "name": "Rivers"
+    }
+  },
+  "status": "ACTIVE",
+  "created_at": {
+    "$date": "2026-09-05T23:00:00Z"
+  },
+  "accounts": [
+    {
+      "account_number": "3010000006",
+      "product": {
+        "code": "WAL01",
+        "name": "Kobo Wallet",
+        "class": "WALLET",
+        "annual_interest_rate": {
+          "$numberDecimal": "0.00"
+        }
+      },
+      "currency": "NGN",
+      "balance": {
+        "$numberDecimal": "199764.00"
+      },
+      "status": "ACTIVE",
+      "opened_at": {
+        "$date": "2026-09-05T23:00:00Z"
+      }
+    },
+    {
+      "account_number": "3010000005",
+      "product": {
+        "code": "SAV01",
+        "name": "Kobo Target Savings",
+        "class": "SAVINGS",
+        "annual_interest_rate": {
+          "$numberDecimal": "4.50"
+        }
+      },
+      "currency": "NGN",
+      "balance": {
+        "$numberDecimal": "799602.00"
+      },
+      "status": "ACTIVE",
+      "opened_at": {
+        "$date": "2026-09-05T23:00:00Z"
+      }
+    }
+  ]
+}
+
+========================================================================
+ customers: Emeka Nwosu (_id 2), a saved beneficiary embedded
+========================================================================
+{
+  "_id": 2,
+  "name": {
+    "first": "Emeka",
+    "last": "Nwosu"
+  },
+  "kyc_tier": 2,
+  "accounts": [
+    {
+      "account_number": "3010000002",
+      "balance": {
+        "$numberDecimal": "349418.00"
+      }
+    }
+  ],
+  "beneficiaries": [
+    {
+      "bank": {
+        "code": "058",
+        "name": "Guaranty Trust Bank"
+      },
+      "account_number": "0123456789",
+      "account_name": "Chidi Nwosu",
+      "nickname": "Brother Chidi",
+      "added_at": {
+        "$date": "2026-11-09T14:08:41.419Z"
+      }
+    }
+  ]
+}
+
+========================================================================
+ transactions: inter-bank (NIP) transfer, external bank embedded, 2 legs
+========================================================================
+{
+  "_id": "TRF-20261006-0001",
+  "pg_txn_id": 7,
+  "type": "TRANSFER",
+  "status": "SUCCESS",
+  "amount": {
+    "$numberDecimal": "50000.00"
+  },
+  "channel": "MOBILE",
+  "narration": "To Brother Chidi",
+  "from_account": "3010000002",
+  "to_account": "9000000002",
+  "external": {
+    "bank": {
+      "code": "058",
+      "name": "Guaranty Trust Bank"
+    },
+    "account_number": "0123456789"
+  },
+  "created_at": {
+    "$date": "2026-10-06T17:05:00Z"
+  },
+  "completed_at": {
+    "$date": "2026-10-06T17:05:00Z"
+  },
+  "legs": [
+    {
+      "account_number": "3010000002",
+      "customer_id": 2,
+      "entry": "DR",
+      "amount": {
+        "$numberDecimal": "50000.00"
+      },
+      "balance_after": {
+        "$numberDecimal": "350000.00"
+      }
+    },
+    {
+      "account_number": "9000000002",
+      "entry": "CR",
+      "amount": {
+        "$numberDecimal": "50000.00"
+      },
+      "balance_after": {
+        "$numberDecimal": "50000.00"
+      }
+    }
+  ]
+}
+
+========================================================================
+ transactions: a reversal, referencing the original by its reference
+========================================================================
+{
+  "_id": "REV-20261010-0001",
+  "pg_txn_id": 11,
+  "type": "REVERSAL",
+  "status": "SUCCESS",
+  "amount": {
+    "$numberDecimal": "30000.00"
+  },
+  "channel": "SYSTEM",
+  "narration": "Reversal of TRF-20261009-0001",
+  "from_account": "3010000004",
+  "to_account": "3010000003",
+  "reverses": "TRF-20261009-0001",
+  "initiated_by": {
+    "staff_id": 2,
+    "name": "Yusuf Abdullahi",
+    "role": "OPERATIONS"
+  },
+  "created_at": {
+    "$date": "2026-10-10T09:30:00Z"
+  },
+  "completed_at": {
+    "$date": "2026-10-10T09:30:00Z"
+  },
+  "legs": [
+    {
+      "account_number": "3010000004",
+      "customer_id": 4,
+      "entry": "DR",
+      "amount": {
+        "$numberDecimal": "30000.00"
+      },
+      "balance_after": {
+        "$numberDecimal": "40000.00"
+      }
+    },
+    {
+      "account_number": "3010000003",
+      "customer_id": 3,
+      "entry": "CR",
+      "amount": {
+        "$numberDecimal": "30000.00"
+      },
+      "balance_after": {
+        "$numberDecimal": "2425000.00"
+      }
+    }
+  ]
+}
+
+========================================================================
+ transactions: a FAILED transfer (no legs, failure_reason required by the validator)
+========================================================================
+{
+  "_id": "TRF-M-T2-NOFUNDS",
+  "type": "TRANSFER",
+  "status": "FAILED",
+  "amount": {
+    "$numberDecimal": "1000.00"
+  },
+  "channel": "USSD",
+  "narration": null,
+  "from_account": "3010000007",
+  "to_account": "3010000001",
+  "failure_reason": "INSUFFICIENT_FUNDS",
+  "created_at": {
+    "$date": "2026-11-10T08:31:59.221Z"
+  },
+  "completed_at": {
+    "$date": "2026-11-10T08:31:59.221Z"
+  },
+  "legs": []
+}
+
+========================================================================
+ kyc_tiers (reference collection) and kyc_usage (key-value)
+========================================================================
+{
+  "kyc_tiers": [
+    {
+      "_id": 1,
+      "description": "Tier 1: phone number + BVN, low limits",
+      "daily_transfer_limit": {
+        "$numberDecimal": "50000.00"
+      },
+      "max_balance": {
+        "$numberDecimal": "300000.00"
+      }
+    },
+    {
+      "_id": 2,
+      "description": "Tier 2: ID document verified",
+      "daily_transfer_limit": {
+        "$numberDecimal": "200000.00"
+      },
+      "max_balance": {
+        "$numberDecimal": "500000.00"
+      }
+    },
+    {
+      "_id": 3,
+      "description": "Tier 3: full KYC including address verified",
+      "daily_transfer_limit": {
+        "$numberDecimal": "5000000.00"
+      }
+    }
+  ],
+  "kyc_usage_sample": {
+    "_id": "3:2026-11-10",
+    "customer_id": 3,
+    "day": "2026-11-10",
+    "expires_at": {
+      "$date": "2026-11-12T08:31:59.071Z"
+    },
+    "sent": {
+      "$numberDecimal": "13999.00"
+    }
+  }
+}

@@ -1,0 +1,5 @@
+﻿Run date      : 2026-11-10 09:32
+MongoDB       : 9.0.4, replica set kobotrust-rs (1 member, 127.0.0.1:27018), WiredTiger cache 0.5 GB
+mongosh       : 2.14.1
+CPU           : Intel(R) Core(TM) Ultra 7 155U
+Total runtime : 205 s

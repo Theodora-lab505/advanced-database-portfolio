@@ -1,0 +1,6 @@
+mongoimport into kobotrust @ mongodb://127.0.0.1:27018/?replicaSet=kobotrust-rs
+
+kyc_tiers     3 document(s) imported successfully. 0 document(s) failed to import.  (0.2 s)
+gl_accounts   2 document(s) imported successfully. 0 document(s) failed to import.  (0.1 s)
+customers     50006 document(s) imported successfully. 0 document(s) failed to import.  (1.0 s)
+transactions  999917 document(s) imported successfully. 0 document(s) failed to import.  (17.2 s)

@@ -1,0 +1,17 @@
+Stress test: 8 concurrent mongosh workers x 20 s, random transfers between the 6 funded sample accounts
+Each transfer = one multi-document transaction (transferFunds in common.js); 'attempts' > 'transfers' means withTransaction retried after a WriteConflict.
+
+
+worker transfers success failed attempts retried errors seconds
+------ --------- ------- ------ -------- ------- ------ -------
+     1       111     111      0      338      61      0      20
+     2       143     143      0      406      79      0      20
+     3       192     192      0      462      84      0      20
+     4        91      91      0      303      50      0      20
+     5        66      66      0      258      35      0      20
+     6       107     107      0      353      62      0      20
+     7       103     103      0      331      62      0      20
+     8        61      61      0      253      32      0      20
+ TOTAL       874     874      0     2704     465      0      20
+
+Throughput: 43.7 transfers/s; transfers that needed at least one retry: 465 (53.2%)

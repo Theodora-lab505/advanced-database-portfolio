@@ -1,0 +1,15 @@
+
+========================================================================
+ Collections created
+========================================================================
++--------------+---------------------+--------------+
+| collection   | validator           | validation   |
++--------------+---------------------+--------------+
+| customers    | $jsonSchema + $expr | strict/error |
+| gl_accounts  | $jsonSchema         | -            |
+| kyc_tiers    | -                   | -            |
+| kyc_usage    | -                   | -            |
+| transactions | $jsonSchema + $expr | strict/error |
++--------------+---------------------+--------------+
+(5 rows)
+kyc_usage TTL index: {"v":2,"key":{"expires_at":1},"name":"ttl_expires_at","expireAfterSeconds":0}
